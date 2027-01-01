@@ -49,6 +49,7 @@ type ldapPool struct {
 	factory     func(time.Duration) (*ldap.Conn, error)
 	closeFn     func(*ldap.Conn) error
 	pingFn      func(*ldap.Conn) error
+	reaperDone  chan struct{}
 }
 
 func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
@@ -80,7 +81,11 @@ func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
 		p.idle <- idleConnection{conn: conn, since: time.Now()}
 	}
 	if cfg.IdleTimeout > 0 {
-		go p.reapIdle()
+		p.reaperDone = make(chan struct{})
+		go func() {
+			defer close(p.reaperDone)
+			p.reapIdle()
+		}()
 	}
 
 	return p, nil
@@ -276,6 +281,9 @@ func (p *ldapPool) Release() {
 		case entry := <-p.idle:
 			p.closeAndRelease(entry.conn)
 		default:
+			if p.reaperDone != nil {
+				<-p.reaperDone
+			}
 			return
 		}
 	}

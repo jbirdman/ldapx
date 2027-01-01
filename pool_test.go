@@ -3,6 +3,8 @@ package ldapx
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -315,6 +317,50 @@ func TestLDAPPoolReaperClosesExpiredIdle(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotSame(t, first, second)
 	assert.Equal(t, 2, created)
+}
+
+func TestLDAPPoolConcurrentAccess(t *testing.T) {
+	var created atomic.Int64
+	var closed atomic.Int64
+
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle:     2,
+		MaxCap:      4,
+		IdleTimeout: 20 * time.Millisecond,
+		Factory: func(time.Duration) (*ldap.Conn, error) {
+			created.Add(1)
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			closed.Add(1)
+			return nil
+		},
+	})
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	for i := 0; i < 16; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for j := 0; j < 50; j++ {
+				conn, err := p.Get(2 * time.Second)
+				if err != nil {
+					t.Errorf("Get failed: %v", err)
+					return
+				}
+				if (i+j)%7 == 0 {
+					p.Close(conn)
+					continue
+				}
+				p.Put(conn)
+			}
+		}(i)
+	}
+	wg.Wait()
+	p.Release()
+
+	assert.Equal(t, created.Load(), closed.Load())
 }
 
 func TestConn_GetTimeout(t *testing.T) {
