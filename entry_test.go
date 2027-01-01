@@ -355,6 +355,21 @@ func TestEntry_AttributeMetadataPreserved(t *testing.T) {
 	assert.Equal(t, "CN;lang-en", entry.Changes[2].Attr)
 }
 
+func TestAttributeMapPutNil(t *testing.T) {
+	m := NewAttributeMap()
+
+	m.Put("cn", nil)
+	assert.False(t, m.AttributeExists("cn"))
+	assert.Empty(t, m.AttributeNames())
+
+	m.PutEntryAttribute(ldap.NewEntryAttribute("cn", []string{"test"}))
+	m.Put("cn", nil)
+	attr := m.Get("cn")
+	if assert.NotNil(t, attr) {
+		assert.Equal(t, []string{"test"}, attr.Values)
+	}
+}
+
 func TestEntry_AddAttributePreservesMetadataInChange(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.Attributes.PutEntryAttribute(ldap.NewEntryAttribute("CN;lang-en", []string{"one"}))

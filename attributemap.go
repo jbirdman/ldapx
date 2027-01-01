@@ -30,6 +30,9 @@ func (m AttributeMap) Get(attr string) *ldap.EntryAttribute {
 
 // Put adds a copy of the attribute to the map.
 func (m AttributeMap) Put(attr string, value *ldap.EntryAttribute) {
+	if value == nil {
+		return
+	}
 	m[strings.ToLower(attr)] = cloneEntryAttribute(value)
 }
 
