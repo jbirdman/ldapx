@@ -352,7 +352,14 @@ func (c *Conn) Compare(dn string, attribute string, value string) (bool, error) 
 	result, err := c.ExecuteLdap(func(conn *ldap.Conn) (interface{}, error) {
 		return conn.Compare(dn, attribute, value)
 	})
-	return result.(bool), err
+	if err != nil {
+		return false, err
+	}
+	matched, ok := result.(bool)
+	if !ok {
+		return false, fmt.Errorf("unexpected compare result type: %T", result)
+	}
+	return matched, nil
 }
 
 // CheckBind checks the bind credentials on the LDAP server.

@@ -70,6 +70,15 @@ func TestConn_NewTxCopiesBaseConfig(t *testing.T) {
 	assert.Equal(t, 0, pl.releases)
 }
 
+func TestConn_ComparePoolError(t *testing.T) {
+	c := &Conn{pool: &fakePool{}}
+
+	matched, err := c.Compare("uid=test,dc=example,dc=com", "uid", "test")
+
+	require.Error(t, err)
+	assert.False(t, matched)
+}
+
 func TestConn_ExecuteAsFailedBindDiscardsConnection(t *testing.T) {
 	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultInvalidCredentials))
 	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
