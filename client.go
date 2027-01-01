@@ -22,6 +22,7 @@ type Conn struct {
 	schema       *LDAPSchema
 	tlsConfig    *tls.Config
 	txConn       *ldap.Conn
+	base         *Conn
 }
 
 // Client represents a client that can execute LDAP operations.
@@ -110,6 +111,9 @@ func OpenURL(url string, bindDN string, bindPassword string, tlsConfig *tls.Conf
 }
 
 func (c *Conn) Close() error {
+	if c.base != nil || c.pool == nil {
+		return nil
+	}
 	c.pool.Release()
 	return nil
 }
@@ -218,8 +222,19 @@ func (c *Conn) discard(lc *ldap.Conn) {
 }
 
 func (c *Conn) NewTx(conn *ldap.Conn) *Conn {
+	base := c
+	if c.base != nil {
+		base = c.base
+	}
 	return &Conn{
-		txConn: conn,
+		ldapURL:      base.ldapURL,
+		url:          base.url,
+		bindDN:       base.bindDN,
+		bindPassword: base.bindPassword,
+		schema:       base.schema,
+		tlsConfig:    base.tlsConfig,
+		txConn:       conn,
+		base:         base,
 	}
 }
 

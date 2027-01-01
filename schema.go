@@ -122,10 +122,10 @@ func rootDSE(conn *ldap.Conn) (*RootDSE, error) {
 
 // RootDSE returns the RootDSE.
 func (c *Conn) RootDSE() (*RootDSE, error) {
-	conn, err := getConn(c.pool)
+	conn, err := c.get()
 	if err != nil {
 		return nil, err
 	}
-	defer putConn(c.pool, conn)
+	defer c.put(conn)
 	return rootDSE(conn)
 }

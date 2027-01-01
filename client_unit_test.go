@@ -1,6 +1,7 @@
 package ldapx
 
 import (
+	"crypto/tls"
 	"errors"
 	"testing"
 
@@ -10,9 +11,10 @@ import (
 )
 
 type fakePool struct {
-	conns  []*ldap.Conn
-	puts   int
-	closes int
+	conns    []*ldap.Conn
+	puts     int
+	closes   int
+	releases int
 }
 
 func (p *fakePool) Get() (interface{}, error) {
@@ -34,10 +36,38 @@ func (p *fakePool) Close(conn interface{}) error {
 	return conn.(*ldap.Conn).Close()
 }
 
-func (p *fakePool) Release() {}
+func (p *fakePool) Release() {
+	p.releases++
+}
 
 func (p *fakePool) Len() int {
 	return len(p.conns)
+}
+
+func TestConn_NewTxCopiesBaseConfig(t *testing.T) {
+	pl := &fakePool{}
+	base := &Conn{
+		url:          "ldap://example.com",
+		pool:         pl,
+		bindDN:       "cn=admin,dc=example,dc=com",
+		bindPassword: "secret",
+		schema:       &LDAPSchema{Syntaxes: []string{"syntax"}},
+		tlsConfig:    &tls.Config{},
+	}
+	ldapConn := newLDAPTestClient(t)
+
+	tx := base.NewTx(ldapConn)
+
+	assert.Equal(t, base.url, tx.url)
+	assert.Equal(t, base.bindDN, tx.bindDN)
+	assert.Equal(t, base.bindPassword, tx.bindPassword)
+	assert.Equal(t, base.schema, tx.schema)
+	assert.Equal(t, base.tlsConfig, tx.tlsConfig)
+	assert.Equal(t, base, tx.base)
+	assert.Nil(t, tx.pool)
+
+	require.NoError(t, tx.Close())
+	assert.Equal(t, 0, pl.releases)
 }
 
 func TestConn_ExecuteAsFailedBindDiscardsConnection(t *testing.T) {
