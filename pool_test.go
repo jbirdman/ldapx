@@ -147,7 +147,7 @@ func TestLDAPPoolDisposesFailedPing(t *testing.T) {
 
 func TestLDAPPoolIdleTimeout(t *testing.T) {
 	created := 0
-	closed := 0
+	var closed atomic.Int64
 	p, err := newLDAPPool(poolConfig{
 		MaxIdle:     1,
 		MaxCap:      2,
@@ -157,7 +157,7 @@ func TestLDAPPoolIdleTimeout(t *testing.T) {
 			return &ldap.Conn{}, nil
 		},
 		Close: func(*ldap.Conn) error {
-			closed++
+			closed.Add(1)
 			return nil
 		},
 	})
@@ -173,7 +173,7 @@ func TestLDAPPoolIdleTimeout(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotSame(t, first, second)
 	assert.Equal(t, 2, created)
-	assert.Equal(t, 1, closed)
+	assert.Equal(t, int64(1), closed.Load())
 }
 
 func TestLDAPPoolRelease(t *testing.T) {
@@ -317,6 +317,80 @@ func TestLDAPPoolReaperClosesExpiredIdle(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotSame(t, first, second)
 	assert.Equal(t, 2, created)
+}
+
+func TestLDAPPoolGetClosedIfReleasedDuringFactory(t *testing.T) {
+	started := make(chan struct{})
+	releaseFactory := make(chan struct{})
+	closed := make(chan struct{}, 1)
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 1,
+		MaxCap:  1,
+		Factory: func(time.Duration) (*ldap.Conn, error) {
+			close(started)
+			<-releaseFactory
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			select {
+			case closed <- struct{}{}:
+			default:
+			}
+			return nil
+		},
+	})
+	require.NoError(t, err)
+
+	result := make(chan error, 1)
+	go func() {
+		_, err := p.Get(time.Second)
+		result <- err
+	}()
+
+	<-started
+	p.Release()
+	close(releaseFactory)
+
+	err = <-result
+	assert.ErrorIs(t, err, errPoolClosed)
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("connection created during release was not closed")
+	}
+}
+
+func TestLDAPPoolTimeoutRetainsIdleConnection(t *testing.T) {
+	created := 0
+	closed := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 1,
+		MaxCap:  1,
+		Factory: func(time.Duration) (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			closed++
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	p.Put(first)
+
+	_, err = p.Get(0)
+	assert.ErrorIs(t, err, errPoolTimeout)
+	assert.Equal(t, 0, closed)
+
+	second, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.Same(t, first, second)
+	assert.Equal(t, 1, created)
+	assert.Equal(t, 0, closed)
 }
 
 func TestLDAPPoolConcurrentAccess(t *testing.T) {
