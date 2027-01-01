@@ -9,7 +9,7 @@ import (
 )
 
 func TestNewOrganizationalUnitEscapesDN(t *testing.T) {
-	ou := `R&D, Inc + Ops = \ test `
+	ou := `Example, Inc + Ops = \ test `
 	entry := NewOrganizationalUnit("dc=example,dc=com", ou)
 
 	parsed, err := ldapx.ParseDN(entry.DN)

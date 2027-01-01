@@ -94,11 +94,11 @@ Use `Execute` to run several operations on one leased connection:
 
 ```go
 _, err := conn.Execute(func(tx *ldapx.Conn) (interface{}, error) {
-	entry, err := tx.Lookup("uid=alice,ou=users,dc=example,dc=com")
+	entry, err := tx.Lookup("uid=user,ou=users,dc=example,dc=com")
 	if err != nil {
 		return nil, err
 	}
-	entry.ReplaceAttributeValues("mail", []string{"alice@example.com"})
+	entry.ReplaceAttributeValues("mail", []string{"user@example.com"})
 	return nil, entry.Update(tx)
 })
 ```
@@ -133,8 +133,8 @@ if err := conn.Update(entry); err != nil {
 Use `UpdateEntry` to look up, modify, and write an entry on one connection:
 
 ```go
-err := conn.UpdateEntry("uid=alice,ou=users,dc=example,dc=com", func(entry *ldapx.Entry) (*ldapx.Entry, error) {
-	entry.ReplaceAttributeValues("mail", []string{"alice@example.com"})
+err := conn.UpdateEntry("uid=user,ou=users,dc=example,dc=com", func(entry *ldapx.Entry) (*ldapx.Entry, error) {
+	entry.ReplaceAttributeValues("mail", []string{"user@example.com"})
 	entry.AddAttributeValues("description", []string{"Staff"})
 	entry.SyncAttributeValues("memberOf", []string{
 		"cn=staff,ou=groups,dc=example,dc=com",
@@ -161,7 +161,7 @@ do not record changes; use the `Entry` methods instead.
 ### Delete an entry
 
 ```go
-entry, err := conn.Lookup("uid=alice,ou=users,dc=example,dc=com")
+entry, err := conn.Lookup("uid=user,ou=users,dc=example,dc=com")
 if err != nil {
 	log.Fatal(err)
 }
@@ -190,7 +190,7 @@ result, err := conn.Search(ldapx.NewSearchRequest(
 	0,
 	0,
 	false,
-	"(uid=alice)",
+	"(uid=user)",
 	[]string{"dn", "uid", "mail"},
 	nil,
 ))
@@ -214,9 +214,9 @@ dn, err := ldapx.ParseDN("dc=example,dc=com")
 if err != nil {
 	log.Fatal(err)
 }
-dn.Append("ou", "R&D, Inc")
+dn.Append("ou", "Example, Inc")
 
-escaped := dn.ToString() // ou=R&D\, Inc,dc=example,dc=com
+escaped := dn.ToString() // ou=Example\, Inc,dc=example,dc=com
 valid := ldapx.IsDN(escaped)
 ```
 
@@ -226,7 +226,7 @@ RFC 2849 line folding.
 ## Organizational units
 
 ```go
-entry := entities.NewOrganizationalUnit("dc=example,dc=com", "R&D, Inc")
+entry := entities.NewOrganizationalUnit("dc=example,dc=com", "Example, Inc")
 ```
 
 `NewOrganizationalUnit` escapes the `ou` RDN value and sets `objectClass` and

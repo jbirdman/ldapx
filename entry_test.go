@@ -158,7 +158,7 @@ func TestEntry_ToLDIF(t *testing.T) {
 	entry.AddAttributeValue("description", ":colon")
 	entry.AddAttributeValue("description", "<less")
 	entry.AddAttributeValue("description", "line1\nline2")
-	entry.AddAttributeValue("description", "r&D, Inc")
+	entry.AddAttributeValue("description", "Example, Inc")
 	entry.AddAttributeValue("description", "café")
 
 	expected := "dn: cn=test,dc=example,dc=com\n" +
@@ -169,7 +169,7 @@ func TestEntry_ToLDIF(t *testing.T) {
 		"description:: OmNvbG9u\n" +
 		"description:: PGxlc3M=\n" +
 		"description:: bGluZTEKbGluZTI=\n" +
-		"description: r&D, Inc\n" +
+		"description: Example, Inc\n" +
 		"description:: Y2Fmw6k=\n"
 
 	assert.Equal(t, expected, entry.ToLDIF())

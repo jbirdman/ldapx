@@ -30,7 +30,7 @@ func TestConn_Search(t *testing.T) {
 
 	assert.NoError(t, err, "Connection error")
 
-	request := NewSearchRequest("dc=jcu,dc=edu,dc=au", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 0, 0, false, "(dc=jcu)", nil, nil)
+	request := NewSearchRequest("dc=example,dc=com", ldap.ScopeBaseObject, ldap.NeverDerefAliases, 0, 0, false, "(dc=example)", nil, nil)
 	result, err := conn.Search(request)
 
 	assert.NoError(t, err, "Search")
@@ -42,7 +42,7 @@ func TestConn_SearchWithPaging(t *testing.T) {
 
 	assert.NoError(t, err, "Connection error")
 
-	request := NewSearchRequest("ou=users,dc=jcu,dc=edu,dc=au", ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 0, false, "(uid=test*)", nil, nil)
+	request := NewSearchRequest("ou=users,dc=example,dc=com", ldap.ScopeWholeSubtree, ldap.NeverDerefAliases, 0, 0, false, "(uid=user*)", nil, nil)
 	result, err := conn.SearchWithPaging(request, 100)
 
 	assert.NoError(t, err, "Search")
@@ -54,7 +54,7 @@ func TestConn_CheckBind(t *testing.T) {
 
 	assert.NoError(t, err, "Connection error")
 
-	err = conn.CheckBind("uid=testuser,ou=users,dc=jcu,dc=edu,dc=au", "testpassword")
+	err = conn.CheckBind("uid=user,ou=users,dc=example,dc=com", "password")
 	assert.NoError(t, err)
 }
 
@@ -63,9 +63,9 @@ func TestConn_Compare(t *testing.T) {
 
 	assert.NoError(t, err, "Connection error")
 
-	result, err := conn.Compare("uid=testuser,ou=users,dc=jcu,dc=edu,dc=au", "uid", "testuser")
+	result, err := conn.Compare("uid=user,ou=users,dc=example,dc=com", "uid", "user")
 	assert.True(t, result, "Check for matching value")
 
-	result, err = conn.Compare("uid=testuser,ou=users,dc=jcu,dc=edu,dc=au", "uid", "testuser1")
+	result, err = conn.Compare("uid=user,ou=users,dc=example,dc=com", "uid", "other-user")
 	assert.False(t, result, "Check for non-matching value")
 }

@@ -12,14 +12,14 @@ func TestDNToStringEscapesValues(t *testing.T) {
 	dn, err := ParseDN("cn=test")
 	require.NoError(t, err)
 
-	dn.Append("ou", "R&D, Inc")
+	dn.Append("ou", "Example, Inc")
 
-	assert.Equal(t, `ou=R&D\, Inc,cn=test`, dn.ToString())
+	assert.Equal(t, `ou=Example\, Inc,cn=test`, dn.ToString())
 
 	parsed, err := ldap.ParseDN(dn.ToString())
 	require.NoError(t, err)
 	require.Len(t, parsed.RDNs, 2)
-	assert.Equal(t, "R&D, Inc", parsed.RDNs[0].Attributes[0].Value)
+	assert.Equal(t, "Example, Inc", parsed.RDNs[0].Attributes[0].Value)
 }
 
 func TestIsDN(t *testing.T) {
