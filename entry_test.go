@@ -5,6 +5,7 @@ import (
 
 	"github.com/go-ldap/ldap/v3"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNewEntry(t *testing.T) {
@@ -183,7 +184,7 @@ func TestEntry_Clone(t *testing.T) {
 	assert.Equal(t, entry.DN, clone.DN)
 	assert.Equal(t, entry.ChangeType, clone.ChangeType)
 	assert.Equal(t, entry.Changes, clone.Changes)
-	assert.Equal(t, entry.committed, clone.committed)
+	assert.False(t, clone.committed)
 	assert.Equal(t, []string{"test"}, clone.GetAttributeValues("cn"))
 
 	clone.AddAttributeValue("cn", "other")
@@ -193,6 +194,18 @@ func TestEntry_Clone(t *testing.T) {
 	assert.Equal(t, []string{"original"}, entry.Changes[0].Value)
 	assert.Equal(t, []string{"test"}, entry.originalAttributes.Get("cn").Values)
 	assert.Equal(t, []string{"test"}, clone.originalAttributes.Get("cn").Values)
+}
+
+func TestEntry_ClonePreservesNilChanges(t *testing.T) {
+	entry := NewEntryFromLdapEntry(&ldap.Entry{
+		DN:         "cn=test",
+		Attributes: []*ldap.EntryAttribute{ldap.NewEntryAttribute("cn", []string{"test"})},
+	})
+	require.Nil(t, entry.Changes)
+
+	clone := entry.Clone()
+
+	assert.Nil(t, clone.Changes)
 }
 
 func TestEntry_AttributeCopiesAreIndependent(t *testing.T) {

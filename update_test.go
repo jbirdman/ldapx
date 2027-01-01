@@ -105,6 +105,43 @@ func TestEntry_UpdateDeleteWithoutChanges(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, entry.committed)
 	assert.False(t, entry.Changed())
+
+	require.NoError(t, entry.Update(&Conn{}))
+}
+
+func TestEntry_UpdateAfterCommit(t *testing.T) {
+	t.Run("update without changes returns nil", func(t *testing.T) {
+		entry := NewEntry("cn=test")
+		entry.ChangeType = ChangeUpdate
+		entry.AddAttributeValue("cn", "test")
+		conn := newLDAPTestConn(t, int64(ldap.LDAPResultSuccess))
+
+		require.NoError(t, entry.Update(conn))
+		require.NoError(t, entry.Update(&Conn{}))
+	})
+
+	t.Run("update with new changes returns error", func(t *testing.T) {
+		entry := NewEntry("cn=test")
+		entry.ChangeType = ChangeUpdate
+		entry.AddAttributeValue("cn", "test")
+		conn := newLDAPTestConn(t, int64(ldap.LDAPResultSuccess))
+
+		require.NoError(t, entry.Update(conn))
+		entry.AddAttributeValue("cn", "other")
+
+		err := entry.Update(&Conn{})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "entry can only be updated once")
+	})
+}
+
+func TestEntry_UpdateUnsupportedChangeTypeWithoutChanges(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.ChangeType = "invalid"
+
+	err := entry.Update(&Conn{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unsupported change type")
 }
 
 func TestBuildModifyRequestErrors(t *testing.T) {

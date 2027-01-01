@@ -201,14 +201,22 @@ func (e *Entry) AddAttributeChange(action string, attr string, value []string) {
 }
 
 func (e *Entry) Update(conn *Conn) error {
+	switch e.ChangeType {
+	case ChangeAdd, ChangeUpdate, ChangeDelete:
+	default:
+		return fmt.Errorf("unsupported change type: %s", e.ChangeType)
+	}
+
+	if e.committed {
+		if !e.Changed() {
+			return nil
+		}
+		return errors.New("entry can only be updated once")
+	}
+
 	// Update the entry
 	if !e.Changed() && e.ChangeType != ChangeDelete {
 		return nil
-	}
-
-	// Check if the entry has been committed
-	if e.committed {
-		return errors.New("entry can only be updated once")
 	}
 
 	var err error
@@ -226,8 +234,6 @@ func (e *Entry) Update(conn *Conn) error {
 	case ChangeDelete:
 		// Delete the entry
 		err = conn.Del(buildDelRequest(e.DN))
-	default:
-		return fmt.Errorf("unsupported change type: %s", e.ChangeType)
 	}
 	if err != nil {
 		return err
@@ -244,19 +250,20 @@ func (e *Entry) Clone() *Entry {
 		DN:                 e.DN,
 		ChangeType:         e.ChangeType,
 		Attributes:         NewAttributeMap(),
-		Changes:            make([]AttributeChange, len(e.Changes)),
-		committed:          e.committed,
 		originalAttributes: NewAttributeMap(),
 	}
 
 	for _, a := range e.AttributeNames() {
 		dest.Attributes.PutEntryAttribute(e.Attributes.Get(a))
 	}
-	for i, change := range e.Changes {
-		dest.Changes[i] = AttributeChange{
-			Action: change.Action,
-			Attr:   change.Attr,
-			Value:  append([]string(nil), change.Value...),
+	if e.Changes != nil {
+		dest.Changes = make([]AttributeChange, len(e.Changes))
+		for i, change := range e.Changes {
+			dest.Changes[i] = AttributeChange{
+				Action: change.Action,
+				Attr:   change.Attr,
+				Value:  append([]string(nil), change.Value...),
+			}
 		}
 	}
 	for _, a := range e.originalAttributes.AttributeNames() {
