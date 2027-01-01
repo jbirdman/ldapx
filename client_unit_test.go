@@ -205,6 +205,64 @@ func TestConn_UpdateEntryUsesSingleConnection(t *testing.T) {
 	assert.Equal(t, 1, pl.puts)
 }
 
+func TestConn_ExecuteLdapDiscardsBrokenConnection(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultSuccess))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	_, err := c.ExecuteLdap(func(*ldap.Conn) (interface{}, error) {
+		return nil, ldap.NewError(ldap.ErrorNetwork, errors.New("network error"))
+	})
+
+	require.Error(t, err)
+	assert.Equal(t, 0, pl.puts)
+	assert.Equal(t, 1, pl.closes)
+}
+
+func TestConn_ExecuteLdapReturnsConnectionOnResultError(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultSuccess))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	_, err := c.ExecuteLdap(func(*ldap.Conn) (interface{}, error) {
+		return nil, ldap.NewError(ldap.LDAPResultInvalidCredentials, errors.New("invalid credentials"))
+	})
+
+	require.Error(t, err)
+	assert.Equal(t, 1, pl.puts)
+	assert.Equal(t, 0, pl.closes)
+}
+
+func TestConn_ExecuteDiscardsConnectionClosedByTxCheckBind(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultInvalidCredentials))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	_, err := c.Execute(func(tx *Conn) (interface{}, error) {
+		return nil, tx.CheckBind("uid=test,dc=example,dc=com", "wrong")
+	})
+
+	require.Error(t, err)
+	assert.Equal(t, 0, pl.puts)
+	assert.Equal(t, 1, pl.closes)
+}
+
+func TestConn_ExecuteDiscardsConnectionClosedByTxExecuteAs(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultInvalidCredentials))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	_, err := c.Execute(func(tx *Conn) (interface{}, error) {
+		return tx.ExecuteAs("uid=test,dc=example,dc=com", "wrong", func(*ldap.Conn) (interface{}, error) {
+			return nil, nil
+		})
+	})
+
+	require.Error(t, err)
+	assert.Equal(t, 0, pl.puts)
+	assert.Equal(t, 1, pl.closes)
+}
+
 func TestConn_ComparePoolError(t *testing.T) {
 	c := &Conn{pool: &fakePool{}}
 

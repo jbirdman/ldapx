@@ -31,6 +31,11 @@ func newLDAPTestClient(t *testing.T, resultCodes ...int64) *ldap.Conn {
 				return
 			}
 		}
+		for {
+			if _, err := ber.ReadPacket(serverConn); err != nil {
+				return
+			}
+		}
 	}()
 
 	ldapConn := ldap.NewConn(clientConn, false)

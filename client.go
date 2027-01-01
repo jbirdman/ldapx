@@ -4,11 +4,15 @@ package ldapx
 
 import (
 	"crypto/tls"
+	"errors"
 	"fmt"
-	"github.com/go-ldap/ldap/v3"
-	"github.com/jbirdman/ldapurl"
+	"io"
+	"net"
 	"net/url"
 	"time"
+
+	"github.com/go-ldap/ldap/v3"
+	"github.com/jbirdman/ldapurl"
 )
 
 // Conn represents a connection to an LDAP server.
@@ -191,7 +195,14 @@ func (c *Conn) get() (*ldap.Conn, error) {
 
 // put puts a connection back into the pool.
 func (c *Conn) put(lc *ldap.Conn) {
+	if lc == nil {
+		return
+	}
 	if c.txConn != nil && c.txConn == lc {
+		return
+	}
+	if lc.IsClosing() {
+		c.discard(lc)
 		return
 	}
 	if c.pool == nil {
@@ -199,6 +210,20 @@ func (c *Conn) put(lc *ldap.Conn) {
 		return
 	}
 	c.pool.Put(lc)
+}
+
+func connectionBroken(err error) bool {
+	if err == nil {
+		return false
+	}
+	if ldap.IsErrorWithCode(err, ldap.ErrorNetwork) {
+		return true
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr)
 }
 
 // discard closes a connection instead of returning it to the pool.
@@ -236,9 +261,20 @@ func (c *Conn) Execute(f func(*Conn) (interface{}, error)) (interface{}, error) 
 	if err != nil {
 		return nil, err
 	}
-	defer c.put(conn)
+	healthy := true
+	defer func() {
+		if healthy {
+			c.put(conn)
+		} else {
+			c.discard(conn)
+		}
+	}()
 
-	return f(c.NewTx(conn))
+	result, err := f(c.NewTx(conn))
+	if err != nil && (connectionBroken(err) || conn.IsClosing()) {
+		healthy = false
+	}
+	return result, err
 }
 
 func (c *Conn) ExecuteLdap(f func(*ldap.Conn) (interface{}, error)) (interface{}, error) {
@@ -246,9 +282,20 @@ func (c *Conn) ExecuteLdap(f func(*ldap.Conn) (interface{}, error)) (interface{}
 	if err != nil {
 		return nil, err
 	}
-	defer c.put(conn)
+	healthy := true
+	defer func() {
+		if healthy {
+			c.put(conn)
+		} else {
+			c.discard(conn)
+		}
+	}()
 
-	return f(conn)
+	result, err := f(conn)
+	if err != nil && (connectionBroken(err) || conn.IsClosing()) {
+		healthy = false
+	}
+	return result, err
 }
 
 // ExecuteAs executes a function with a connection from the pool as a different user.
@@ -277,6 +324,9 @@ func (c *Conn) ExecuteAs(dn string, password string, f func(*ldap.Conn) (interfa
 				result = nil
 				err = fmt.Errorf("rebind after ExecuteAs failed: %w", rebindErr)
 			}
+		}
+		if err != nil && (connectionBroken(err) || conn.IsClosing()) {
+			healthy = false
 		}
 	}()
 

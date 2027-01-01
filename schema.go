@@ -131,6 +131,17 @@ func (c *Conn) RootDSE() (*RootDSE, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer c.put(conn)
-	return rootDSE(conn)
+	healthy := true
+	defer func() {
+		if healthy {
+			c.put(conn)
+		} else {
+			c.discard(conn)
+		}
+	}()
+	result, err := rootDSE(conn)
+	if err != nil && (connectionBroken(err) || conn.IsClosing()) {
+		healthy = false
+	}
+	return result, err
 }
