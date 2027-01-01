@@ -3,6 +3,7 @@ package ldapx
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -211,6 +212,15 @@ func TestLDAPPoolRelease(t *testing.T) {
 
 	p.Release()
 	assert.Equal(t, 2, closed)
+}
+
+func TestIsTimeoutErrorWrappedLDAPError(t *testing.T) {
+	inner := fmt.Errorf("wrapped: %w", context.DeadlineExceeded)
+	ldapErr := &ldap.Error{ResultCode: ldap.ErrorNetwork, Err: inner}
+	wrapped := fmt.Errorf("outer: %w", ldapErr)
+
+	assert.True(t, isTimeoutError(wrapped))
+	assert.False(t, isTimeoutError(errors.New("other")))
 }
 
 func TestLDAPPoolInvalidMaxCap(t *testing.T) {

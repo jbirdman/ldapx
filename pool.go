@@ -237,7 +237,8 @@ func isTimeoutError(err error) bool {
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return true
 	}
-	if ldapErr, ok := err.(*ldap.Error); ok && ldapErr.Err != nil {
+	var ldapErr *ldap.Error
+	if errors.As(err, &ldapErr) && ldapErr.Err != nil && ldapErr.Err != err {
 		return isTimeoutError(ldapErr.Err)
 	}
 	return false
