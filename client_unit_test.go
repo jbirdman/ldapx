@@ -151,6 +151,18 @@ func TestConn_LookupEmptyResult(t *testing.T) {
 	assert.Nil(t, entry)
 }
 
+func TestConn_LookupOrNewPropagatesError(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultInsufficientAccessRights))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	entry, err := c.LookupOrNew("cn=test,dc=example,dc=com")
+
+	require.Error(t, err)
+	assert.Nil(t, entry)
+	assert.True(t, ldap.IsErrorWithCode(err, ldap.LDAPResultInsufficientAccessRights))
+}
+
 func TestConn_RootDSEEmptyResult(t *testing.T) {
 	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultSuccess))
 	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
