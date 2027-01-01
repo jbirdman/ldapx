@@ -64,8 +64,12 @@ func MapStringSlice(t []string, f func(string) string) []string {
 
 func ContainsAny(a []string, b []string) bool {
 	s1 := mapset.NewSet(a...)
-	s2 := mapset.NewSet(b...)
-	return s2.IsSubset(s1)
+	for _, value := range b {
+		if s1.Contains(value) {
+			return true
+		}
+	}
+	return false
 }
 
 func ContainsAnyFold(a []string, b []string) bool {
