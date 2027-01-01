@@ -45,6 +45,25 @@ func (p *fakePool) Len() int {
 	return len(p.conns)
 }
 
+func TestURLHost(t *testing.T) {
+	tests := []struct {
+		url  string
+		want string
+	}{
+		{url: "ldaps://ldap.example.com:1636", want: "ldap.example.com"},
+		{url: "ldaps://ldap.example.com", want: "ldap.example.com"},
+		{url: "ldaps://ldap.example.com:1636/dc=example,dc=com", want: "ldap.example.com"},
+		{url: "ldaps://[2001:db8::1]:1636", want: "2001:db8::1"},
+		{url: "ldap://127.0.0.1:389", want: "127.0.0.1"},
+	}
+
+	for _, tt := range tests {
+		got, err := urlHost(tt.url)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, got)
+	}
+}
+
 func TestConn_NewTxCopiesBaseConfig(t *testing.T) {
 	pl := &fakePool{}
 	base := &Conn{

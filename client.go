@@ -58,21 +58,20 @@ func OpenURLSimple(ldapURL, binddn, bindpw string, insecureSkipVerify bool) (*Co
 		return nil, err
 	}
 
-	// If the host is an IP address, we need to disable hostname verification.
 	return OpenURL(ldapURL, binddn, bindpw, &tls.Config{
 		ServerName:         host,
 		InsecureSkipVerify: insecureSkipVerify, //nolint: gosec
 	})
 }
 
-// urlHost returns the host portion of a URL.
+// urlHost returns the hostname portion of a URL without the port.
 func urlHost(s string) (string, error) {
 	u, err := url.Parse(s)
 	if err != nil {
 		return "", err
 	}
 
-	return u.Host, nil
+	return u.Hostname(), nil
 }
 
 // OpenURL opens a connection to an LDAP server using the provided URL.
