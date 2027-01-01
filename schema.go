@@ -67,6 +67,9 @@ func (c *Conn) Schema() (*LDAPSchema, error) {
 	if err != nil {
 		return nil, err
 	}
+	if result == nil {
+		return nil, fmt.Errorf("schema search returned nil result")
+	}
 
 	for _, e := range result.Entries {
 		return &LDAPSchema{
@@ -105,6 +108,9 @@ func rootDSE(conn *ldap.Conn) (*RootDSE, error) {
 	))
 	if err != nil {
 		return nil, err
+	}
+	if result == nil {
+		return nil, fmt.Errorf("root DSE search returned nil result")
 	}
 	for _, e := range result.Entries {
 		return &RootDSE{

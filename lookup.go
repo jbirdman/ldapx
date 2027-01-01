@@ -43,6 +43,9 @@ func FindEntry(conn *Conn, dn string, filter string, attributes []string) (*Entr
 	if err != nil {
 		return nil, err
 	}
+	if result == nil {
+		return nil, fmt.Errorf("search returned nil result")
+	}
 
 	// No entries found
 	if len(result.Entries) == 0 {
