@@ -9,18 +9,19 @@ import (
 // DN is a distinguished name.
 type DN ldap.DN
 
-// ParseDN parses the given string into a DN.
+// ParseDN parses the given string into an RFC 4514 DN.
 func ParseDN(str string) (*DN, error) {
 	dn, err := ldap.ParseDN(str)
 	return (*DN)(dn), err
 }
 
-// ToString returns the string representation of the DN.
+// ToString returns the DN as an escaped RFC 4514 string.
 func (dn *DN) ToString() string {
 	return (*ldap.DN)(dn).String()
 }
 
-// Append appends the given attribute and value to the DN.
+// Append prepends the attribute and value as a new RDN.
+// ToString applies RFC 4514 escaping to the value.
 func (dn *DN) Append(attr, value string) {
 	dn.RDNs = append([]*ldap.RelativeDN{{
 		Attributes: []*ldap.AttributeTypeAndValue{{
@@ -30,7 +31,7 @@ func (dn *DN) Append(attr, value string) {
 	}}, dn.RDNs...)
 }
 
-// IsDN returns true if the string is a DN.
+// IsDN reports whether dn is a non-empty, valid DN.
 func IsDN(dn string) bool {
 	if strings.TrimSpace(dn) == "" {
 		return false

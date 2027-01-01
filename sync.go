@@ -7,14 +7,14 @@ import (
 	"github.com/jbirdman/caseinsensitiveset"
 )
 
-// SyncAttributeValues will add and remove values from the attribute to match the
-// values provided.
+// SyncAttributeValues adds missing values and removes extra values from attr
+// to match values, using exact comparison.
 func (e *Entry) SyncAttributeValues(attr string, values []string) {
 	e.SyncAttributeValuesIgnoreCase(attr, values, false)
 }
 
-// SyncAttributeValuesIgnoreCase will add and remove values from the attribute to
-// match the values provided, ignoring case if ignoreCase is true.
+// SyncAttributeValuesIgnoreCase matches attr values to values, comparing
+// case-insensitively when ignoreCase is true.
 func (e *Entry) SyncAttributeValuesIgnoreCase(attr string, values []string, ignoreCase bool) {
 	if ignoreCase {
 		e.syncAttributeValuesIgnoreCase(attr, values)
@@ -23,8 +23,9 @@ func (e *Entry) SyncAttributeValuesIgnoreCase(attr string, values []string, igno
 	}
 }
 
-// syncAttributeValuesIgnoreCase will add and remove values from the attribute
-// to match the values provided, ignoring case.
+// syncAttributeValuesIgnoreCase syncs values case-insensitively.
+// Differences are sorted for stable changes, and apply operations use
+// case-insensitive matching so case-variant duplicates are removed.
 func (e *Entry) syncAttributeValuesIgnoreCase(attr string, value []string) {
 	currentValues := caseinsensitiveset.NewCaseInsensitiveSet(e.GetAttributeValues(attr)...)
 	newValues := caseinsensitiveset.NewCaseInsensitiveSet(value...)
@@ -38,8 +39,8 @@ func (e *Entry) syncAttributeValuesIgnoreCase(attr string, value []string) {
 	e.DeleteAttributeValuesIgnoreCase(attr, deleteValues, true)
 }
 
-// syncAttributeValuesCaseSensitive will add and remove values from the attribute
-// to match the values provided.
+// syncAttributeValuesCaseSensitive syncs values with exact comparison.
+// Differences are sorted for stable changes.
 func (e *Entry) syncAttributeValuesCaseSensitive(attr string, value []string) {
 	currentValues := mapset.NewSet(e.GetAttributeValues(attr)...)
 	newValues := mapset.NewSet(value...)

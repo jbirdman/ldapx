@@ -4,7 +4,10 @@ import (
 	"strings"
 )
 
-// DeleteAttributeValuesIgnoreCase deletes the given values from the attribute.
+// DeleteAttributeValuesIgnoreCase deletes matching values from attr.
+// It compares values with case folding when ignoreCase is true.
+// It preserves attribute Name case, options, and ByteValues, and records
+// a delete change only when at least one value is deleted.
 func (e *Entry) DeleteAttributeValuesIgnoreCase(attr string, value []string, ignoreCase bool) {
 	a := e.Attributes.Get(attr)
 	if a == nil {
@@ -52,22 +55,24 @@ func (e *Entry) DeleteAttributeValuesIgnoreCase(attr string, value []string, ign
 	}
 }
 
-// DeleteAttributeValues deletes the given values from the attribute.
+// DeleteAttributeValues deletes the given values using exact comparison.
 func (e *Entry) DeleteAttributeValues(attr string, value []string) {
 	e.DeleteAttributeValuesIgnoreCase(attr, value, false)
 }
 
-// DeleteAttributeValueIgnoreCase deletes the given value from the attribute.
+// DeleteAttributeValueIgnoreCase deletes one value, using case folding when
+// ignoreCase is true.
 func (e *Entry) DeleteAttributeValueIgnoreCase(attr string, value string, ignoreCase bool) {
 	e.DeleteAttributeValuesIgnoreCase(attr, []string{value}, ignoreCase)
 }
 
-// DeleteAttributeValue deletes the given value from the attribute.
+// DeleteAttributeValue deletes one value using exact comparison.
 func (e *Entry) DeleteAttributeValue(attr string, value string) {
 	e.DeleteAttributeValueIgnoreCase(attr, value, false)
 }
 
-// DeleteAttribute deletes the attribute.
+// DeleteAttribute removes attr and records a delete change.
+// A missing attribute is a no-op.
 func (e *Entry) DeleteAttribute(attr string) {
 	a := e.Attributes.Get(attr)
 	if a == nil {

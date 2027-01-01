@@ -31,15 +31,16 @@ type RootDSE struct {
 	VendorVersion                string   // Vendor version
 }
 
-// AttributeType represents an attribute type.
+// AttributeType represents an attribute type definition.
 type AttributeType struct {
-	OID         string
-	Name        string
-	Syntax      string
-	SingleValue bool
+	OID         string // OID is the attribute type object identifier.
+	Name        string // Name is the attribute type name.
+	Syntax      string // Syntax is the attribute syntax OID.
+	SingleValue bool   // SingleValue reports whether the attribute allows one value.
 }
 
-// Schema returns the LDAP schema.
+// Schema reads the schema subentry named by the server root DSE.
+// It returns an error when the root DSE or schema entry is missing.
 func (c *Conn) Schema() (*LDAPSchema, error) {
 	rootDSE, err := c.RootDSE()
 	if err != nil {
@@ -49,7 +50,6 @@ func (c *Conn) Schema() (*LDAPSchema, error) {
 		return nil, fmt.Errorf("root DSE not found")
 	}
 
-	//
 	result, err := c.Search(NewSearchRequest(
 		rootDSE.SubschemaSubEntry,
 		ldap.ScopeBaseObject, ldap.NeverDerefAliases,
@@ -83,7 +83,8 @@ func (c *Conn) Schema() (*LDAPSchema, error) {
 	return nil, fmt.Errorf("schema entry not found")
 }
 
-// rootDSE returns the RootDSE.
+// rootDSE reads the root DSE from conn.
+// It returns an error when the search result or entry is missing.
 func rootDSE(conn *ldap.Conn) (*RootDSE, error) {
 	result, err := conn.Search(NewSearchRequest(
 		"",
@@ -131,7 +132,8 @@ func rootDSE(conn *ldap.Conn) (*RootDSE, error) {
 	return nil, fmt.Errorf("root DSE not found")
 }
 
-// RootDSE returns the RootDSE.
+// RootDSE returns the server root DSE. It discards the connection when the
+// search reports a broken connection.
 func (c *Conn) RootDSE() (*RootDSE, error) {
 	conn, err := c.get()
 	if err != nil {

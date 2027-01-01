@@ -6,15 +6,18 @@ import (
 	"github.com/go-ldap/ldap/v3"
 )
 
-// AttributeMap is a map of attributes.
+// AttributeMap maps lowercase attribute names to LDAP entry attributes.
+// Reads and writes copy attribute data to prevent callers from changing
+// stored values without recording an Entry change.
 type AttributeMap map[string]*ldap.EntryAttribute
 
-// NewAttributeMap creates a new AttributeMap.
+// NewAttributeMap creates an empty AttributeMap.
 func NewAttributeMap() AttributeMap {
 	return make(AttributeMap)
 }
 
 // AttributeNames returns the names of the attributes in the map.
+// Map iteration order is not defined.
 func (m AttributeMap) AttributeNames() []string {
 	names := make([]string, 0, len(m))
 	for _, a := range m {
@@ -23,12 +26,13 @@ func (m AttributeMap) AttributeNames() []string {
 	return names
 }
 
-// Get returns a copy of the attribute with the given name.
+// Get returns a deep copy of the attribute with the given name, or nil.
 func (m AttributeMap) Get(attr string) *ldap.EntryAttribute {
 	return cloneEntryAttribute(m[strings.ToLower(attr)])
 }
 
-// Put adds a copy of the attribute to the map.
+// Put stores a deep copy of value under the lowercase attr key.
+// A nil value is ignored.
 func (m AttributeMap) Put(attr string, value *ldap.EntryAttribute) {
 	if value == nil {
 		return
@@ -36,7 +40,8 @@ func (m AttributeMap) Put(attr string, value *ldap.EntryAttribute) {
 	m[strings.ToLower(attr)] = cloneEntryAttribute(value)
 }
 
-// PutEntryAttribute adds a copy of the attribute from the given LDAP entry to the map
+// PutEntryAttribute stores a deep copy of value under its lowercase Name.
+// A nil value is ignored.
 func (m AttributeMap) PutEntryAttribute(value *ldap.EntryAttribute) {
 	if value == nil {
 		return
@@ -57,6 +62,7 @@ func cloneEntryAttribute(a *ldap.EntryAttribute) *ldap.EntryAttribute {
 	return clone
 }
 
+// copyByteValues returns a deep copy of [][]byte values.
 func copyByteValues(values [][]byte) [][]byte {
 	if values == nil {
 		return nil
@@ -68,6 +74,8 @@ func copyByteValues(values [][]byte) [][]byte {
 	return cloned
 }
 
+// attributeByteValues returns raw bytes aligned with a.Values.
+// It falls back to converting Values when ByteValues are absent or misaligned.
 func attributeByteValues(a *ldap.EntryAttribute) [][]byte {
 	if len(a.ByteValues) == len(a.Values) {
 		return copyByteValues(a.ByteValues)
@@ -84,22 +92,20 @@ func (m AttributeMap) Delete(attr string) {
 	delete(m, strings.ToLower(attr))
 }
 
-// Rename renames the attribute with the given name to the new name.
+// Rename moves values from the from attribute to the to attribute.
+// It preserves Name case and ByteValues. When to already exists, it merges
+// source values that are not already present. Map-level changes do not
+// create Entry changes; use Entry.RenameAttribute when change tracking is needed.
 func (m AttributeMap) Rename(from, to string) {
-	// If the names are the same, do nothing
 	if strings.EqualFold(from, to) {
 		return
 	}
 
-	// Get the attribute
 	v := m.Get(from)
-
-	// If it doesn't exist, do nothing
 	if v == nil {
 		return
 	}
 
-	// Build the values, merging with an existing target attribute
 	values := append([]string(nil), v.Values...)
 	byteValues := attributeByteValues(v)
 	if target := m.Get(to); target != nil {
@@ -121,13 +127,11 @@ func (m AttributeMap) Rename(from, to string) {
 		}
 	}
 
-	// Delete old attribute
 	m.Delete(from)
-
-	// Put a new attribute with copied values
 	m.PutEntryAttribute(&ldap.EntryAttribute{Name: to, Values: values, ByteValues: byteValues})
 }
 
+// AttributeExists reports whether the map has an attribute with the given name.
 func (m AttributeMap) AttributeExists(attr string) bool {
 	_, ok := m[strings.ToLower(attr)]
 	return ok

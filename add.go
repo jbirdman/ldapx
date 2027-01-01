@@ -5,7 +5,10 @@ import (
 	"strings"
 )
 
-// AddAttributeValuesIgnoreCase adds the given values to the attribute.
+// AddAttributeValuesIgnoreCase adds only values not already present on attr.
+// It compares existing values with case folding when ignoreCase is true.
+// It deduplicates input values, preserves existing ByteValues, and records
+// an add change only when at least one value is added.
 func (e *Entry) AddAttributeValuesIgnoreCase(attr string, value []string, ignoreCase bool) {
 	if len(value) == 0 {
 		return
@@ -65,17 +68,20 @@ func (e *Entry) AddAttributeValuesIgnoreCase(attr string, value []string, ignore
 	}
 }
 
-// AddAttributeValues adds the given values to the attribute.
+// AddAttributeValues adds the given values to the attribute using exact
+// case-sensitive comparison.
 func (e *Entry) AddAttributeValues(attr string, value []string) {
 	e.AddAttributeValuesIgnoreCase(attr, value, false)
 }
 
-// AddAttributeValueIgnoreCase adds the given value to the attribute.
+// AddAttributeValueIgnoreCase adds one value to the attribute, comparing
+// existing values with case folding when ignoreCase is true.
 func (e *Entry) AddAttributeValueIgnoreCase(attr string, value string, ignoreCase bool) {
 	e.AddAttributeValuesIgnoreCase(attr, []string{value}, ignoreCase)
 }
 
-// AddAttributeValue adds the given value to the attribute.
+// AddAttributeValue adds one value to the attribute using exact
+// case-sensitive comparison.
 func (e *Entry) AddAttributeValue(attr string, value string) {
 	e.AddAttributeValueIgnoreCase(attr, value, false)
 }

@@ -13,10 +13,14 @@ import (
 )
 
 var (
-	errPoolClosed  = errors.New("connection pool is closed")
+	// errPoolClosed is returned after Release is called.
+	errPoolClosed = errors.New("connection pool is closed")
+	// errPoolTimeout is returned when Get cannot acquire a connection in time.
 	errPoolTimeout = errors.New("timed out waiting for LDAP connection")
 )
 
+// connectionPool is the pool contract used by Conn.
+// Close discards one in-use connection; Release closes the whole pool.
 type connectionPool interface {
 	Get(timeout time.Duration) (*ldap.Conn, error)
 	Put(conn *ldap.Conn)
@@ -24,22 +28,30 @@ type connectionPool interface {
 	Release()
 }
 
+// poolConfig configures a local LDAP connection pool.
+// Factory receives the remaining Get deadline so dial and bind can respect it.
 type poolConfig struct {
-	InitialCap       int
-	MaxIdle          int
-	MaxCap           int
-	IdleTimeout      time.Duration
-	OperationTimeout time.Duration
-	Factory          func(timeout time.Duration) (*ldap.Conn, error)
-	Close            func(*ldap.Conn) error
-	Ping             func(*ldap.Conn) error
+	InitialCap       int                                             // InitialCap is the number of connections created at startup.
+	MaxIdle          int                                             // MaxIdle bounds idle connections kept for reuse.
+	MaxCap           int                                             // MaxCap bounds total open connections; it must be positive.
+	IdleTimeout      time.Duration                                   // IdleTimeout expires idle connections.
+	OperationTimeout time.Duration                                   // OperationTimeout is set on pooled LDAP connections.
+	Factory          func(timeout time.Duration) (*ldap.Conn, error) // Factory creates and binds one connection.
+	Close            func(*ldap.Conn) error                          // Close closes one connection.
+	Ping             func(*ldap.Conn) error                          // Ping validates an idle connection before reuse.
 }
 
+// idleConnection stores a pooled connection and its last idle timestamp.
+// The timestamp is preserved when Get returns the connection after timeout.
 type idleConnection struct {
 	conn  *ldap.Conn
 	since time.Time
 }
 
+// ldapPool implements connectionPool with bounded open connections.
+// slots holds one token per open connection; idle holds reusable connections.
+// Closing a connection releases its token. Release closes done and waits for
+// the idle reaper goroutine.
 type ldapPool struct {
 	mu               sync.Mutex
 	closed           bool
@@ -54,6 +66,8 @@ type ldapPool struct {
 	reaperDone       chan struct{}
 }
 
+// newLDAPPool validates cfg and creates a connection pool.
+// It starts an idle reaper when IdleTimeout is positive.
 func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
 	if cfg.InitialCap < 0 || cfg.MaxIdle < 0 || cfg.MaxCap <= 0 ||
 		cfg.InitialCap > cfg.MaxIdle || cfg.MaxIdle > cfg.MaxCap {
@@ -97,6 +111,7 @@ func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
 	return p, nil
 }
 
+// reapIdle periodically closes expired idle connections until Release.
 func (p *ldapPool) reapIdle() {
 	interval := p.idleTimeout / 2
 	if interval < time.Millisecond {
@@ -115,6 +130,9 @@ func (p *ldapPool) reapIdle() {
 	}
 }
 
+// reapIdleOnce removes expired idle connections while holding p.mu.
+// It reinserts live entries before unlocking, then closes expired connections
+// outside the lock to avoid blocking other pool operations.
 func (p *ldapPool) reapIdleOnce() {
 	p.mu.Lock()
 	if p.closed {
@@ -145,11 +163,17 @@ func (p *ldapPool) reapIdleOnce() {
 	}
 }
 
+// Get returns a healthy connection or waits up to timeout.
+// The deadline covers waiting, factory creation, ping validation, and returning
+// an idle connection. If the deadline expires after taking an idle connection,
+// the connection goes back to idle with its original timestamp.
 func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 	deadline := time.Now().Add(timeout)
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
+	// slotToken is released on error while creating a new connection.
+	// On success the token stays held by the returned connection.
 	var slotToken bool
 	defer func() {
 		if slotToken {
@@ -165,6 +189,7 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 			return nil, errPoolClosed
 		}
 
+		// Prefer an existing idle connection before creating a new one.
 		select {
 		case entry := <-p.idle:
 			if p.isClosed() {
@@ -235,6 +260,8 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 	}
 }
 
+// isTimeoutError reports whether err, including wrapped LDAP errors, is a
+// timeout or deadline error.
 func isTimeoutError(err error) bool {
 	if err == nil {
 		return false
@@ -253,6 +280,8 @@ func isTimeoutError(err error) bool {
 	return false
 }
 
+// Put returns conn to the idle pool with a new timestamp.
+// It closes the connection when the pool is closed or idle capacity is full.
 func (p *ldapPool) Put(conn *ldap.Conn) {
 	if conn == nil {
 		return
@@ -260,6 +289,8 @@ func (p *ldapPool) Put(conn *ldap.Conn) {
 	p.putIdle(idleConnection{conn: conn, since: time.Now()})
 }
 
+// putIdle returns entry to idle without changing its timestamp.
+// It closes the connection when the pool is closed or idle capacity is full.
 func (p *ldapPool) putIdle(entry idleConnection) {
 	p.mu.Lock()
 	if p.closed {
@@ -276,6 +307,7 @@ func (p *ldapPool) putIdle(entry idleConnection) {
 	}
 }
 
+// Close discards one in-use connection and releases its slot token.
 func (p *ldapPool) Close(conn *ldap.Conn) {
 	if conn == nil {
 		return
@@ -283,6 +315,9 @@ func (p *ldapPool) Close(conn *ldap.Conn) {
 	p.closeAndRelease(conn)
 }
 
+// Release closes the pool, drains idle connections, and waits for the reaper.
+// In-use connections close when the caller later calls Put or Close.
+// Calling Release multiple times is safe.
 func (p *ldapPool) Release() {
 	p.mu.Lock()
 	if p.closed {
@@ -306,12 +341,16 @@ func (p *ldapPool) Release() {
 	}
 }
 
+// isClosed reports whether Release has closed the pool.
 func (p *ldapPool) isClosed() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.closed
 }
 
+// validIdle reports whether entry is reusable before deadline.
+// It checks idle age and runs ping with a temporary request timeout, then
+// restores the configured operation timeout.
 func (p *ldapPool) validIdle(entry idleConnection, deadline time.Time) bool {
 	if p.idleTimeout > 0 && time.Since(entry.since) > p.idleTimeout {
 		return false
@@ -331,6 +370,7 @@ func (p *ldapPool) validIdle(entry idleConnection, deadline time.Time) bool {
 	return true
 }
 
+// closeAndRelease closes conn and releases its slot token.
 func (p *ldapPool) closeAndRelease(conn *ldap.Conn) {
 	_ = p.closeFn(conn)
 	select {

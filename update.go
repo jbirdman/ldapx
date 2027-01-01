@@ -2,10 +2,13 @@ package ldapx
 
 import "fmt"
 
-// EntryUpdateFunc is a function that can be used to update an entry.
+// EntryUpdateFunc receives an entry and returns the entry to apply.
+// It can return nil to skip the update, or an error to abort it.
 type EntryUpdateFunc func(*Entry) (*Entry, error)
 
-// UpdateEntry updates the entry with the given DN using the given function.
+// UpdateEntry looks up dn, applies f, and writes the result.
+// Lookup and update run on one transaction connection to avoid using two
+// pooled connections. A nil entry return is rejected.
 func (c *Conn) UpdateEntry(dn string, f EntryUpdateFunc) error {
 	_, err := c.Execute(func(tx *Conn) (interface{}, error) {
 		entry, err := tx.LookupOrNew(dn)
@@ -25,7 +28,7 @@ func (c *Conn) UpdateEntry(dn string, f EntryUpdateFunc) error {
 	return err
 }
 
-// Update updates the given entry.
+// Update applies entry's pending changes through c.
 func (c *Conn) Update(entry *Entry) error {
 	return entry.Update(c)
 }

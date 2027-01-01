@@ -16,50 +16,74 @@ import (
 )
 
 // Conn represents a connection to an LDAP server.
+// A base Conn owns a connection pool. Transaction Conn values returned by
+// Execute use one leased connection and share base configuration.
 type Conn struct {
-	ldapURL      *ldapurl.LdapURL // LDAP URL
-	url          string
-	pool         connectionPool
-	bindDN       string
-	bindPassword string
-	schema       *LDAPSchema
-	tlsConfig    *tls.Config
-	txConn       *ldap.Conn
-	base         *Conn
-	getTimeout   time.Duration
+	ldapURL      *ldapurl.LdapURL // parsed LDAP URL
+	url          string           // original LDAP URL
+	pool         connectionPool   // connection pool; nil on transaction Conns
+	bindDN       string           // base bind DN used to restore pooled connections
+	bindPassword string           // base bind password used to restore pooled connections
+	schema       *LDAPSchema      // schema loaded by OpenURL
+	tlsConfig    *tls.Config      // TLS configuration for new connections
+	txConn       *ldap.Conn       // leased LDAP connection on transaction Conns
+	base         *Conn            // root Conn for transaction Conns
+	getTimeout   time.Duration    // pool acquire timeout; zero uses defaultConnectionTimeout
 }
 
 const (
+	// defaultConnectionTimeout bounds waiting for a pooled connection.
 	defaultConnectionTimeout = 5 * time.Second
-	defaultOperationTimeout  = 60 * time.Second
+	// defaultOperationTimeout bounds LDAP requests on pooled connections.
+	defaultOperationTimeout = 60 * time.Second
 )
 
 // Client represents a client that can execute LDAP operations.
 type Client interface {
+	// Execute leases one connection and passes it as a transaction Conn.
 	Execute(f func(*Conn) (interface{}, error)) (interface{}, error)
+	// ExecuteAs temporarily binds a connection as dn and restores the base bind.
 	ExecuteAs(dn string, password string, f func(*ldap.Conn) (interface{}, error)) (interface{}, error)
+	// Add performs an LDAP add request.
 	Add(*ldap.AddRequest) error
+	// Del performs an LDAP delete request.
 	Del(*ldap.DelRequest) error
+	// CheckBind verifies bind credentials and restores the base bind.
 	CheckBind(dn string, password string) error
+	// Modify performs an LDAP modify request.
 	Modify(*ldap.ModifyRequest) error
+	// Compare tests an attribute value on the server.
 	Compare(dn string, attribute string, value string) (bool, error)
+	// PasswordModify performs an LDAP password modify extended operation.
 	PasswordModify(*ldap.PasswordModifyRequest) (*ldap.PasswordModifyResult, error)
+	// Search performs an LDAP search.
 	Search(*ldap.SearchRequest) (*ldap.SearchResult, error)
+	// SearchWithPaging performs a paged LDAP search.
 	SearchWithPaging(request *ldap.SearchRequest, pagingSize uint32) (*ldap.SearchResult, error)
+	// Lookup returns the entry at dn or an LDAP no-such-object error.
 	Lookup(dn string) (*Entry, error)
+	// LookupOrNew returns the entry at dn or a new add entry when it is missing.
 	LookupOrNew(dn string) (*Entry, error)
+	// QuickSearch searches a subtree with the given filter and attributes.
 	QuickSearch(dn string, filter string, attributes []string) (*ldap.SearchResult, error)
+	// FindEntry returns the single entry matching filter, nil when none match.
 	FindEntry(dn string, filter string, attributes []string) (*Entry, error)
+	// RootDSE returns the server root DSE.
 	RootDSE() (*RootDSE, error)
+	// Schema returns the server schema subentry.
 	Schema() (*LDAPSchema, error)
+	// UpdateEntry looks up, transforms, and updates one entry atomically.
 	UpdateEntry(string, EntryUpdateFunc) error
+	// Update applies an entry's pending changes.
 	Update(entry *Entry) error
+	// Close releases the connection pool.
 	Close() error
 }
 
 var _ Client = &Conn{}
 
-// OpenURLSimple opens a connection to an LDAP server using the provided URL.
+// OpenURLSimple opens a connection using the URL host without port as the
+// TLS ServerName. insecureSkipVerify disables certificate verification.
 func OpenURLSimple(ldapURL, binddn, bindpw string, insecureSkipVerify bool) (*Conn, error) {
 	// Get the host portion of the URL.
 	host, err := urlHost(ldapURL)
@@ -83,7 +107,8 @@ func urlHost(s string) (string, error) {
 	return u.Hostname(), nil
 }
 
-// OpenURL opens a connection to an LDAP server using the provided URL.
+// OpenURL creates a pooled LDAP connection and loads its schema.
+// It releases the pool if schema loading fails.
 func OpenURL(url string, bindDN string, bindPassword string, tlsConfig *tls.Config) (*Conn, error) {
 	// Parse the URL
 	ldapURL, err := ldapurl.Parse(url)
@@ -119,6 +144,8 @@ func OpenURL(url string, bindDN string, bindPassword string, tlsConfig *tls.Conf
 	return conn, err
 }
 
+// Close releases the connection pool. It is a no-op on transaction Conns,
+// which are owned by their parent Execute call.
 func (c *Conn) Close() error {
 	if c.base != nil || c.pool == nil {
 		return nil
@@ -127,6 +154,9 @@ func (c *Conn) Close() error {
 	return nil
 }
 
+// bind performs an anonymous bind for an empty DN and password.
+// It rejects a non-empty DN with an empty password instead of sending an
+// unauthenticated bind with a claimed identity.
 func bind(conn *ldap.Conn, bindDN string, bindPassword string) error {
 	if bindPassword == "" {
 		if bindDN != "" {
@@ -137,7 +167,9 @@ func bind(conn *ldap.Conn, bindDN string, bindPassword string) error {
 	return conn.Bind(bindDN, bindPassword)
 }
 
-// setupConnectionPool sets up the connection pool.
+// setupConnectionPool creates the pool used by a base Conn.
+// It limits total connections to 10, keeps up to 10 idle connections, and
+// applies connection creation, ping, and operation timeouts.
 func setupConnectionPool(url string, bindDN string, bindPassword string, tlsConfig *tls.Config) (connectionPool, error) {
 	pl, err := newLDAPPool(poolConfig{
 		InitialCap:       0,
@@ -181,18 +213,19 @@ func setupConnectionPool(url string, bindDN string, bindPassword string, tlsConf
 	return pl, nil
 }
 
+// pingConnection checks connection health with a root DSE base search.
 func pingConnection(conn *ldap.Conn) error {
 	_, err := conn.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.DerefAlways, 0, 0, false, "(objectclass=*)", nil, nil))
 	return err
 }
 
-// dialURL dials the LDAP server.
+// dialURL dials the LDAP server with a bounded timeout and TLS config.
 func dialURL(url string, tlsConfig *tls.Config, timeout time.Duration) (*ldap.Conn, error) {
 	dialer := &net.Dialer{Timeout: timeout}
 	return ldap.DialURL(url, ldap.DialWithDialer(dialer), ldap.DialWithTLSConfig(tlsConfig))
 }
 
-// get gets a connection from the pool.
+// get returns the leased transaction connection or leases one from the pool.
 func (c *Conn) get() (*ldap.Conn, error) {
 	if c.txConn != nil {
 		return c.txConn, nil
@@ -207,7 +240,8 @@ func (c *Conn) get() (*ldap.Conn, error) {
 	return c.pool.Get(timeout)
 }
 
-// put puts a connection back into the pool.
+// put returns a healthy connection to the pool. It discards closing
+// connections and ignores transaction connections owned by the parent.
 func (c *Conn) put(lc *ldap.Conn) {
 	if lc == nil {
 		return
@@ -226,6 +260,8 @@ func (c *Conn) put(lc *ldap.Conn) {
 	c.pool.Put(lc)
 }
 
+// connectionBroken reports whether err indicates a network or closed
+// connection error, as opposed to a normal LDAP result error.
 func connectionBroken(err error) bool {
 	if err == nil {
 		return false
@@ -240,7 +276,7 @@ func connectionBroken(err error) bool {
 	return errors.As(err, &netErr)
 }
 
-// discard closes a connection instead of returning it to the pool.
+// discard closes a connection without returning it to the pool.
 func (c *Conn) discard(lc *ldap.Conn) {
 	if c.txConn != nil && c.txConn == lc {
 		_ = lc.Close()
@@ -253,6 +289,8 @@ func (c *Conn) discard(lc *ldap.Conn) {
 	_ = lc.Close()
 }
 
+// NewTx creates a transaction Conn around conn, copying base credentials,
+// schema, and TLS settings. The new Conn does not own the pool.
 func (c *Conn) NewTx(conn *ldap.Conn) *Conn {
 	base := c
 	if c.base != nil {
@@ -270,6 +308,9 @@ func (c *Conn) NewTx(conn *ldap.Conn) *Conn {
 	}
 }
 
+// Execute leases one connection, passes it to f as a transaction Conn, and
+// returns the connection to the pool. It discards the connection when f
+// reports a connection failure or closes the connection.
 func (c *Conn) Execute(f func(*Conn) (interface{}, error)) (interface{}, error) {
 	conn, err := c.get()
 	if err != nil {
@@ -291,6 +332,8 @@ func (c *Conn) Execute(f func(*Conn) (interface{}, error)) (interface{}, error) 
 	return result, err
 }
 
+// ExecuteLdap leases one connection, passes the raw LDAP connection to f,
+// and returns the connection to the pool. It discards broken connections.
 func (c *Conn) ExecuteLdap(f func(*ldap.Conn) (interface{}, error)) (interface{}, error) {
 	conn, err := c.get()
 	if err != nil {
@@ -312,7 +355,9 @@ func (c *Conn) ExecuteLdap(f func(*ldap.Conn) (interface{}, error)) (interface{}
 	return result, err
 }
 
-// ExecuteAs executes a function with a connection from the pool as a different user.
+// ExecuteAs temporarily binds a pooled connection as dn and runs f.
+// It always restores the base bind and discards the connection if bind,
+// rebind, or the callback fails with a broken connection.
 func (c *Conn) ExecuteAs(dn string, password string, f func(*ldap.Conn) (interface{}, error)) (result interface{}, err error) {
 	conn, err := c.get()
 	if err != nil {
@@ -347,7 +392,7 @@ func (c *Conn) ExecuteAs(dn string, password string, f func(*ldap.Conn) (interfa
 	return f(conn)
 }
 
-// Search searches the LDAP server.
+// Search performs an LDAP search on a pooled connection.
 func (c *Conn) Search(request *ldap.SearchRequest) (*ldap.SearchResult, error) {
 	result, err := c.ExecuteLdap(func(conn *ldap.Conn) (interface{}, error) {
 		return conn.Search(request)
@@ -358,7 +403,7 @@ func (c *Conn) Search(request *ldap.SearchRequest) (*ldap.SearchResult, error) {
 	return result.(*ldap.SearchResult), nil
 }
 
-// SearchWithPaging searches the LDAP server with paging.
+// SearchWithPaging performs a paged LDAP search on a pooled connection.
 func (c *Conn) SearchWithPaging(request *ldap.SearchRequest, pagingSize uint32) (*ldap.SearchResult, error) {
 	result, err := c.ExecuteLdap(func(conn *ldap.Conn) (interface{}, error) {
 		return conn.SearchWithPaging(request, pagingSize)
@@ -393,7 +438,7 @@ func (c *Conn) Modify(request *ldap.ModifyRequest) error {
 	return err
 }
 
-// PasswordModify modifies a user's password on the LDAP server.
+// PasswordModify performs an LDAP password modify extended operation.
 func (c *Conn) PasswordModify(request *ldap.PasswordModifyRequest) (*ldap.PasswordModifyResult, error) {
 	result, err := c.ExecuteLdap(func(conn *ldap.Conn) (interface{}, error) {
 		return conn.PasswordModify(request)
@@ -404,7 +449,7 @@ func (c *Conn) PasswordModify(request *ldap.PasswordModifyRequest) (*ldap.Passwo
 	return result.(*ldap.PasswordModifyResult), nil
 }
 
-// Compare compares an attribute value on the LDAP server.
+// Compare reports whether attribute at dn equals value on the server.
 func (c *Conn) Compare(dn string, attribute string, value string) (bool, error) {
 	result, err := c.ExecuteLdap(func(conn *ldap.Conn) (interface{}, error) {
 		return conn.Compare(dn, attribute, value)
@@ -419,7 +464,9 @@ func (c *Conn) Compare(dn string, attribute string, value string) (bool, error) 
 	return matched, nil
 }
 
-// CheckBind checks the bind credentials on the LDAP server.
+// CheckBind verifies dn and password by binding a pooled connection and
+// rebinding with the base credentials. It discards the connection if bind
+// or rebind fails.
 func (c *Conn) CheckBind(dn string, password string) error {
 	conn, err := c.get()
 	if err != nil {
