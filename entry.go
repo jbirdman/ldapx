@@ -186,20 +186,27 @@ func (e *Entry) Update(conn *Conn) error {
 	if e.committed {
 		return errors.New("entry can only be updated once")
 	}
-	e.committed = true
 
+	var err error
 	switch e.ChangeType {
 	case ChangeAdd:
 		// Add the entry
-		return conn.Add(buildAddRequest(e.DN, e.Changes))
+		err = conn.Add(buildAddRequest(e.DN, e.Changes))
 	case ChangeUpdate:
 		// Modify the entry
-		return conn.Modify(buildModifyRequest(e.DN, e.Changes))
+		err = conn.Modify(buildModifyRequest(e.DN, e.Changes))
 	case ChangeDelete:
 		// Delete the entry
-		return conn.Del(buildDelRequest(e.DN))
+		err = conn.Del(buildDelRequest(e.DN))
+	default:
+		return fmt.Errorf("unsupported change type: %s", e.ChangeType)
+	}
+	if err != nil {
+		return err
 	}
 
+	e.committed = true
+	e.ResetChanges()
 	return nil
 }
 

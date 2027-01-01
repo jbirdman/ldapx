@@ -1,0 +1,86 @@
+package ldapx
+
+import (
+	"net"
+	"testing"
+
+	ber "github.com/go-asn1-ber/asn1-ber"
+	"github.com/go-ldap/ldap/v3"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newModifyTestConn(t *testing.T, resultCodes ...int64) *Conn {
+	t.Helper()
+
+	clientConn, serverConn := net.Pipe()
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+		defer serverConn.Close()
+
+		for _, resultCode := range resultCodes {
+			packet, err := ber.ReadPacket(serverConn)
+			if err != nil {
+				return
+			}
+			messageID, ok := packet.Children[0].Value.(int64)
+			if !ok {
+				return
+			}
+
+			response := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "LDAP Response")
+			response.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, messageID, "Message ID"))
+			op := ber.Encode(ber.ClassApplication, ber.TypeConstructed, ldap.ApplicationModifyResponse, nil, "Modify Response")
+			op.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagEnumerated, resultCode, "resultCode"))
+			op.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "matchedDN"))
+			op.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "diagnosticMessage"))
+			response.AppendChild(op)
+
+			if _, err := serverConn.Write(response.Bytes()); err != nil {
+				return
+			}
+		}
+	}()
+
+	ldapConn := ldap.NewConn(clientConn, false)
+	ldapConn.Start()
+
+	t.Cleanup(func() {
+		_ = ldapConn.Close()
+		<-done
+	})
+
+	return &Conn{txConn: ldapConn}
+}
+
+func TestEntry_UpdateRetryAfterFailure(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.ChangeType = ChangeUpdate
+	entry.AddAttributeValue("cn", "test")
+
+	conn := newModifyTestConn(t, int64(ldap.LDAPResultUnwillingToPerform), int64(ldap.LDAPResultSuccess))
+
+	err := entry.Update(conn)
+	require.Error(t, err)
+	assert.True(t, entry.Changed())
+	assert.False(t, entry.committed)
+
+	err = entry.Update(conn)
+	require.NoError(t, err)
+	assert.False(t, entry.Changed())
+	assert.True(t, entry.committed)
+}
+
+func TestEntry_UpdateUnsupportedChangeType(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValue("cn", "test")
+	entry.ChangeType = "invalid"
+
+	err := entry.Update(&Conn{})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unsupported change type")
+	assert.True(t, entry.Changed())
+	assert.False(t, entry.committed)
+}
