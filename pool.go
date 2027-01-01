@@ -1,8 +1,11 @@
 package ldapx
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
+	"os"
 	"sync"
 	"time"
 
@@ -26,7 +29,7 @@ type poolConfig struct {
 	MaxIdle     int
 	MaxCap      int
 	IdleTimeout time.Duration
-	Factory     func() (*ldap.Conn, error)
+	Factory     func(timeout time.Duration) (*ldap.Conn, error)
 	Close       func(*ldap.Conn) error
 	Ping        func(*ldap.Conn) error
 }
@@ -43,13 +46,13 @@ type ldapPool struct {
 	idle        chan idleConnection
 	slots       chan struct{}
 	idleTimeout time.Duration
-	factory     func() (*ldap.Conn, error)
+	factory     func(time.Duration) (*ldap.Conn, error)
 	closeFn     func(*ldap.Conn) error
 	pingFn      func(*ldap.Conn) error
 }
 
 func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
-	if cfg.InitialCap < 0 || cfg.MaxIdle < 0 || cfg.MaxCap < 0 ||
+	if cfg.InitialCap < 0 || cfg.MaxIdle < 0 || cfg.MaxCap <= 0 ||
 		cfg.InitialCap > cfg.MaxIdle || cfg.MaxIdle > cfg.MaxCap {
 		return nil, errors.New("invalid pool capacity settings")
 	}
@@ -68,7 +71,7 @@ func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
 	}
 
 	for i := 0; i < cfg.InitialCap; i++ {
-		conn, err := cfg.Factory()
+		conn, err := cfg.Factory(time.Duration(0))
 		if err != nil {
 			p.Release()
 			return nil, fmt.Errorf("factory is not able to fill the pool: %w", err)
@@ -81,6 +84,7 @@ func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
 }
 
 func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
+	deadline := time.Now().Add(timeout)
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
@@ -105,7 +109,11 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 				p.closeAndRelease(entry.conn)
 				return nil, errPoolClosed
 			}
-			if !p.validIdle(entry) {
+			if time.Until(deadline) <= 0 {
+				p.closeAndRelease(entry.conn)
+				return nil, errPoolTimeout
+			}
+			if !p.validIdle(entry, deadline) {
 				p.closeAndRelease(entry.conn)
 				continue
 			}
@@ -119,7 +127,11 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 				p.closeAndRelease(entry.conn)
 				return nil, errPoolClosed
 			}
-			if !p.validIdle(entry) {
+			if time.Until(deadline) <= 0 {
+				p.closeAndRelease(entry.conn)
+				return nil, errPoolTimeout
+			}
+			if !p.validIdle(entry, deadline) {
 				p.closeAndRelease(entry.conn)
 				continue
 			}
@@ -129,9 +141,20 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 			if p.isClosed() {
 				return nil, errPoolClosed
 			}
-			conn, err := p.factory()
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				return nil, errPoolTimeout
+			}
+			conn, err := p.factory(remaining)
 			if err != nil {
+				if isTimeoutError(err) || time.Until(deadline) <= 0 {
+					return nil, errPoolTimeout
+				}
 				return nil, err
+			}
+			if time.Until(deadline) <= 0 {
+				_ = p.closeFn(conn)
+				return nil, errPoolTimeout
 			}
 			slotToken = false
 			return conn, nil
@@ -141,6 +164,23 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 			return nil, errPoolTimeout
 		}
 	}
+}
+
+func isTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, os.ErrDeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	if ldapErr, ok := err.(*ldap.Error); ok && ldapErr.Err != nil {
+		return isTimeoutError(ldapErr.Err)
+	}
+	return false
 }
 
 func (p *ldapPool) Put(conn *ldap.Conn) {
@@ -196,12 +236,19 @@ func (p *ldapPool) isClosed() bool {
 	return p.closed
 }
 
-func (p *ldapPool) validIdle(entry idleConnection) bool {
+func (p *ldapPool) validIdle(entry idleConnection, deadline time.Time) bool {
 	if p.idleTimeout > 0 && time.Since(entry.since) > p.idleTimeout {
 		return false
 	}
 	if p.pingFn != nil {
-		if err := p.pingFn(entry.conn); err != nil {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false
+		}
+		entry.conn.SetTimeout(remaining)
+		err := p.pingFn(entry.conn)
+		entry.conn.SetTimeout(0)
+		if err != nil || time.Until(deadline) <= 0 {
 			return false
 		}
 	}

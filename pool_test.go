@@ -1,6 +1,7 @@
 package ldapx
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ func TestLDAPPoolReusesIdleConnection(t *testing.T) {
 	p, err := newLDAPPool(poolConfig{
 		MaxIdle: 2,
 		MaxCap:  2,
-		Factory: func() (*ldap.Conn, error) {
+		Factory: func(time.Duration) (*ldap.Conn, error) {
 			created++
 			return &ldap.Conn{}, nil
 		},
@@ -48,7 +49,7 @@ func TestLDAPPoolClosesOverflowIdleConnections(t *testing.T) {
 	p, err := newLDAPPool(poolConfig{
 		MaxIdle: 1,
 		MaxCap:  2,
-		Factory: func() (*ldap.Conn, error) {
+		Factory: func(time.Duration) (*ldap.Conn, error) {
 			created++
 			return &ldap.Conn{}, nil
 		},
@@ -85,7 +86,7 @@ func TestLDAPPoolMaxCapTimeout(t *testing.T) {
 	p, err := newLDAPPool(poolConfig{
 		MaxIdle: 1,
 		MaxCap:  1,
-		Factory: func() (*ldap.Conn, error) {
+		Factory: func(time.Duration) (*ldap.Conn, error) {
 			created++
 			return &ldap.Conn{}, nil
 		},
@@ -116,7 +117,7 @@ func TestLDAPPoolDisposesFailedPing(t *testing.T) {
 	p, err := newLDAPPool(poolConfig{
 		MaxIdle: 2,
 		MaxCap:  2,
-		Factory: func() (*ldap.Conn, error) {
+		Factory: func(time.Duration) (*ldap.Conn, error) {
 			created++
 			return &ldap.Conn{}, nil
 		},
@@ -149,7 +150,7 @@ func TestLDAPPoolIdleTimeout(t *testing.T) {
 		MaxIdle:     1,
 		MaxCap:      2,
 		IdleTimeout: 5 * time.Millisecond,
-		Factory: func() (*ldap.Conn, error) {
+		Factory: func(time.Duration) (*ldap.Conn, error) {
 			created++
 			return &ldap.Conn{}, nil
 		},
@@ -179,7 +180,7 @@ func TestLDAPPoolRelease(t *testing.T) {
 	p, err := newLDAPPool(poolConfig{
 		MaxIdle: 2,
 		MaxCap:  2,
-		Factory: func() (*ldap.Conn, error) {
+		Factory: func(time.Duration) (*ldap.Conn, error) {
 			created++
 			return &ldap.Conn{}, nil
 		},
@@ -210,12 +211,80 @@ func TestLDAPPoolRelease(t *testing.T) {
 	assert.Equal(t, 2, closed)
 }
 
+func TestLDAPPoolInvalidMaxCap(t *testing.T) {
+	_, err := newLDAPPool(poolConfig{
+		MaxIdle: 0,
+		MaxCap:  0,
+		Factory: func(time.Duration) (*ldap.Conn, error) {
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			return nil
+		},
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "invalid pool capacity settings")
+}
+
+func TestLDAPPoolFactoryTimeout(t *testing.T) {
+	var receivedTimeout time.Duration
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 1,
+		MaxCap:  1,
+		Factory: func(timeout time.Duration) (*ldap.Conn, error) {
+			receivedTimeout = timeout
+			return nil, context.DeadlineExceeded
+		},
+		Close: func(*ldap.Conn) error {
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	_, err = p.Get(50 * time.Millisecond)
+
+	assert.ErrorIs(t, err, errPoolTimeout)
+	assert.Greater(t, receivedTimeout, time.Duration(0))
+}
+
+func TestLDAPPoolSlowPingTimesOut(t *testing.T) {
+	closed := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 1,
+		MaxCap:  1,
+		Factory: func(time.Duration) (*ldap.Conn, error) {
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			closed++
+			return nil
+		},
+		Ping: func(*ldap.Conn) error {
+			time.Sleep(80 * time.Millisecond)
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	p.Put(first)
+
+	_, err = p.Get(30 * time.Millisecond)
+
+	assert.ErrorIs(t, err, errPoolTimeout)
+	assert.Equal(t, 1, closed)
+}
+
 func TestConn_GetTimeout(t *testing.T) {
 	created := 0
 	p, err := newLDAPPool(poolConfig{
 		MaxIdle: 1,
 		MaxCap:  1,
-		Factory: func() (*ldap.Conn, error) {
+		Factory: func(time.Duration) (*ldap.Conn, error) {
 			created++
 			return &ldap.Conn{}, nil
 		},

@@ -141,15 +141,21 @@ func setupConnectionPool(url string, bindDN string, bindPassword string, tlsConf
 		MaxIdle:     10,
 		MaxCap:      10,
 		IdleTimeout: 60 * time.Second,
-		Factory: func() (*ldap.Conn, error) {
+		Factory: func(timeout time.Duration) (*ldap.Conn, error) {
 			// Dial the LDAP server.
-			conn, err := dialURL(url, tlsConfig)
+			dialTimeout := timeout
+			if dialTimeout <= 0 {
+				dialTimeout = defaultConnectionTimeout
+			}
+			conn, err := dialURL(url, tlsConfig, dialTimeout)
 			if err != nil {
 				return nil, fmt.Errorf("create client connection error: %w", err)
 			}
 
 			// Bind to the LDAP server.
+			conn.SetTimeout(dialTimeout)
 			err = bind(conn, bindDN, bindPassword)
+			conn.SetTimeout(0)
 			if err != nil {
 				conn.Close()
 				return nil, fmt.Errorf("create client connection bind error: %w", err)
@@ -177,8 +183,9 @@ func pingConnection(conn *ldap.Conn) error {
 }
 
 // dialURL dials the LDAP server.
-func dialURL(url string, tlsConfig *tls.Config) (*ldap.Conn, error) {
-	return ldap.DialURL(url, ldap.DialWithTLSConfig(tlsConfig))
+func dialURL(url string, tlsConfig *tls.Config, timeout time.Duration) (*ldap.Conn, error) {
+	dialer := &net.Dialer{Timeout: timeout}
+	return ldap.DialURL(url, ldap.DialWithDialer(dialer), ldap.DialWithTLSConfig(tlsConfig))
 }
 
 // get gets a connection from the pool.
