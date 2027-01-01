@@ -214,6 +214,41 @@ func TestLDAPPoolRelease(t *testing.T) {
 	assert.Equal(t, 2, closed)
 }
 
+func TestLDAPPoolOperationTimeout(t *testing.T) {
+	ldapConn := newLDAPTestClient(t)
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle:          1,
+		MaxCap:           1,
+		OperationTimeout: 30 * time.Millisecond,
+		Factory: func(time.Duration) (*ldap.Conn, error) {
+			return ldapConn, nil
+		},
+		Close: func(conn *ldap.Conn) error {
+			return conn.Close()
+		},
+		Ping: func(*ldap.Conn) error {
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	conn, err := p.Get(time.Second)
+	require.NoError(t, err)
+	p.Put(conn)
+	conn, err = p.Get(time.Second)
+	require.NoError(t, err)
+
+	start := time.Now()
+	_, err = conn.Search(ldap.NewSearchRequest("", ldap.ScopeBaseObject, ldap.DerefAlways, 0, 0, false, "(objectclass=*)", nil, nil))
+	elapsed := time.Since(start)
+	p.Close(conn)
+
+	require.Error(t, err)
+	assert.GreaterOrEqual(t, elapsed, 20*time.Millisecond)
+	assert.Less(t, elapsed, time.Second)
+}
+
 func TestIsTimeoutErrorWrappedLDAPError(t *testing.T) {
 	inner := fmt.Errorf("wrapped: %w", context.DeadlineExceeded)
 	ldapErr := &ldap.Error{ResultCode: ldap.ErrorNetwork, Err: inner}

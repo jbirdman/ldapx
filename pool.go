@@ -25,13 +25,14 @@ type connectionPool interface {
 }
 
 type poolConfig struct {
-	InitialCap  int
-	MaxIdle     int
-	MaxCap      int
-	IdleTimeout time.Duration
-	Factory     func(timeout time.Duration) (*ldap.Conn, error)
-	Close       func(*ldap.Conn) error
-	Ping        func(*ldap.Conn) error
+	InitialCap       int
+	MaxIdle          int
+	MaxCap           int
+	IdleTimeout      time.Duration
+	OperationTimeout time.Duration
+	Factory          func(timeout time.Duration) (*ldap.Conn, error)
+	Close            func(*ldap.Conn) error
+	Ping             func(*ldap.Conn) error
 }
 
 type idleConnection struct {
@@ -40,16 +41,17 @@ type idleConnection struct {
 }
 
 type ldapPool struct {
-	mu          sync.Mutex
-	closed      bool
-	done        chan struct{}
-	idle        chan idleConnection
-	slots       chan struct{}
-	idleTimeout time.Duration
-	factory     func(time.Duration) (*ldap.Conn, error)
-	closeFn     func(*ldap.Conn) error
-	pingFn      func(*ldap.Conn) error
-	reaperDone  chan struct{}
+	mu               sync.Mutex
+	closed           bool
+	done             chan struct{}
+	idle             chan idleConnection
+	slots            chan struct{}
+	idleTimeout      time.Duration
+	operationTimeout time.Duration
+	factory          func(time.Duration) (*ldap.Conn, error)
+	closeFn          func(*ldap.Conn) error
+	pingFn           func(*ldap.Conn) error
+	reaperDone       chan struct{}
 }
 
 func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
@@ -62,13 +64,14 @@ func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
 	}
 
 	p := &ldapPool{
-		done:        make(chan struct{}),
-		idle:        make(chan idleConnection, cfg.MaxIdle),
-		slots:       make(chan struct{}, cfg.MaxCap),
-		idleTimeout: cfg.IdleTimeout,
-		factory:     cfg.Factory,
-		closeFn:     cfg.Close,
-		pingFn:      cfg.Ping,
+		done:             make(chan struct{}),
+		idle:             make(chan idleConnection, cfg.MaxIdle),
+		slots:            make(chan struct{}, cfg.MaxCap),
+		idleTimeout:      cfg.IdleTimeout,
+		operationTimeout: cfg.OperationTimeout,
+		factory:          cfg.Factory,
+		closeFn:          cfg.Close,
+		pingFn:           cfg.Ping,
 	}
 
 	for i := 0; i < cfg.InitialCap; i++ {
@@ -76,6 +79,9 @@ func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
 		if err != nil {
 			p.Release()
 			return nil, fmt.Errorf("factory is not able to fill the pool: %w", err)
+		}
+		if p.operationTimeout > 0 {
+			conn.SetTimeout(p.operationTimeout)
 		}
 		p.slots <- struct{}{}
 		p.idle <- idleConnection{conn: conn, since: time.Now()}
@@ -216,6 +222,9 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 				_ = p.closeFn(conn)
 				return nil, errPoolTimeout
 			}
+			if p.operationTimeout > 0 {
+				conn.SetTimeout(p.operationTimeout)
+			}
 			slotToken = false
 			return conn, nil
 		case <-p.done:
@@ -314,7 +323,7 @@ func (p *ldapPool) validIdle(entry idleConnection, deadline time.Time) bool {
 		}
 		entry.conn.SetTimeout(remaining)
 		err := p.pingFn(entry.conn)
-		entry.conn.SetTimeout(0)
+		entry.conn.SetTimeout(p.operationTimeout)
 		if err != nil || time.Until(deadline) <= 0 {
 			return false
 		}

@@ -29,7 +29,10 @@ type Conn struct {
 	getTimeout   time.Duration
 }
 
-const defaultConnectionTimeout = 5 * time.Second
+const (
+	defaultConnectionTimeout = 5 * time.Second
+	defaultOperationTimeout  = 60 * time.Second
+)
 
 // Client represents a client that can execute LDAP operations.
 type Client interface {
@@ -137,10 +140,11 @@ func bind(conn *ldap.Conn, bindDN string, bindPassword string) error {
 // setupConnectionPool sets up the connection pool.
 func setupConnectionPool(url string, bindDN string, bindPassword string, tlsConfig *tls.Config) (connectionPool, error) {
 	pl, err := newLDAPPool(poolConfig{
-		InitialCap:  0,
-		MaxIdle:     10,
-		MaxCap:      10,
-		IdleTimeout: 60 * time.Second,
+		InitialCap:       0,
+		MaxIdle:          10,
+		MaxCap:           10,
+		IdleTimeout:      60 * time.Second,
+		OperationTimeout: defaultOperationTimeout,
 		Factory: func(timeout time.Duration) (*ldap.Conn, error) {
 			// Dial the LDAP server.
 			dialTimeout := timeout
