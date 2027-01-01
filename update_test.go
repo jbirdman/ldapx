@@ -94,6 +94,23 @@ func TestEntry_UpdateRetryAfterFailure(t *testing.T) {
 	assert.True(t, entry.committed)
 }
 
+func TestEntry_UpdateAddRetryAfterFailure(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValue("cn", "test")
+
+	conn := newLDAPTestConn(t, int64(ldap.LDAPResultUnwillingToPerform), int64(ldap.LDAPResultSuccess))
+
+	err := entry.Update(conn)
+	require.Error(t, err)
+	assert.True(t, entry.Changed())
+	assert.False(t, entry.committed)
+
+	err = entry.Update(conn)
+	require.NoError(t, err)
+	assert.False(t, entry.Changed())
+	assert.True(t, entry.committed)
+}
+
 func TestEntry_UpdateDeleteWithoutChanges(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.ChangeType = ChangeDelete

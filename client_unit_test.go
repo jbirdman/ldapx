@@ -309,6 +309,21 @@ func TestConn_ExecuteAsFailedRebindDiscardsConnection(t *testing.T) {
 	assert.Equal(t, 1, pl.closes)
 }
 
+func TestConn_ExecuteAsSuccessReturnsResult(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultSuccess), int64(ldap.LDAPResultSuccess))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	result, err := c.ExecuteAs("uid=test,dc=example,dc=com", "right", func(*ldap.Conn) (interface{}, error) {
+		return "result", nil
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "result", result)
+	assert.Equal(t, 1, pl.puts)
+	assert.Equal(t, 0, pl.closes)
+}
+
 func TestConn_CheckBindFailedBindDiscardsConnection(t *testing.T) {
 	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultInvalidCredentials))
 	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
