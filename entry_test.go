@@ -44,6 +44,16 @@ func TestEntry_ReplaceAttributeValuesEmptyEntry(t *testing.T) {
 	assert.Equal(t, "test2", entry.GetAttributeValue("cn"))
 }
 
+func TestEntry_ReplaceAttributeValuesMissingEmptyIsNoop(t *testing.T) {
+	entry := NewEntry("cn=test")
+
+	entry.ReplaceAttributeValues("description", []string{})
+	entry.ReplaceAttributeValues("description", nil)
+
+	assert.False(t, entry.AttributeExists("description"))
+	assert.Equal(t, 0, len(entry.Changes))
+}
+
 func TestEntry_ReplaceAttributeIdempotent(t *testing.T) {
 	entry := NewEntry("cn=test")
 

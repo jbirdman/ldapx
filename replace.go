@@ -8,6 +8,9 @@ import (
 // ReplaceAttributeValuesIgnoreCase	removes all values from the attribute and adds the given values, ignoring case if ignoreCase is true.
 func (e *Entry) ReplaceAttributeValuesIgnoreCase(attr string, value []string, ignoreCase bool) {
 	v := e.Attributes.Get(attr)
+	if v == nil && len(value) == 0 {
+		return
+	}
 	if v != nil && sameStringSlice(value, v.Values, ignoreCase) {
 		return
 	}
