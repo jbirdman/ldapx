@@ -79,8 +79,59 @@ func newLDAPPool(cfg poolConfig) (*ldapPool, error) {
 		p.slots <- struct{}{}
 		p.idle <- idleConnection{conn: conn, since: time.Now()}
 	}
+	if cfg.IdleTimeout > 0 {
+		go p.reapIdle()
+	}
 
 	return p, nil
+}
+
+func (p *ldapPool) reapIdle() {
+	interval := p.idleTimeout / 2
+	if interval < time.Millisecond {
+		interval = time.Millisecond
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-p.done:
+			return
+		case <-ticker.C:
+			p.reapIdleOnce()
+		}
+	}
+}
+
+func (p *ldapPool) reapIdleOnce() {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return
+	}
+
+	var keep []idleConnection
+	var expired []*ldap.Conn
+	for {
+		select {
+		case entry := <-p.idle:
+			if p.idleTimeout > 0 && time.Since(entry.since) > p.idleTimeout {
+				expired = append(expired, entry.conn)
+			} else {
+				keep = append(keep, entry)
+			}
+		default:
+			for _, entry := range keep {
+				p.idle <- entry
+			}
+			p.mu.Unlock()
+			for _, conn := range expired {
+				p.closeAndRelease(conn)
+			}
+			return
+		}
+	}
 }
 
 func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {

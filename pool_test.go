@@ -279,6 +279,44 @@ func TestLDAPPoolSlowPingTimesOut(t *testing.T) {
 	assert.Equal(t, 1, closed)
 }
 
+func TestLDAPPoolReaperClosesExpiredIdle(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	created := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle:     1,
+		MaxCap:      1,
+		IdleTimeout: 15 * time.Millisecond,
+		Factory: func(time.Duration) (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			select {
+			case closed <- struct{}{}:
+			default:
+			}
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	p.Put(first)
+
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("reaper did not close expired idle connection")
+	}
+
+	second, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.NotSame(t, first, second)
+	assert.Equal(t, 2, created)
+}
+
 func TestConn_GetTimeout(t *testing.T) {
 	created := 0
 	p, err := newLDAPPool(poolConfig{
