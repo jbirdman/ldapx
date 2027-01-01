@@ -25,6 +25,20 @@ func TestEntry_SyncAttributeValues(t *testing.T) {
 	}, entry.Changes)
 }
 
+func TestEntry_SyncAttributeValuesIgnoreCaseHandlesCaseVariants(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValues("description", []string{"A", "a"})
+	entry.ResetChanges()
+
+	entry.SyncAttributeValuesIgnoreCase("description", []string{"b"}, true)
+
+	assert.Equal(t, []string{"b"}, entry.GetAttributeValues("description"))
+	assert.Equal(t, []AttributeChange{
+		{Action: "add", Attr: "description", Value: []string{"b"}},
+		{Action: "delete", Attr: "description", Value: []string{"A", "a"}},
+	}, entry.Changes)
+}
+
 func TestEntry_SyncAttributeValuesIgnoreCase(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.AddAttributeValues("description", []string{"A", "C"})

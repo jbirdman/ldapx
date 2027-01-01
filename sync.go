@@ -34,8 +34,8 @@ func (e *Entry) syncAttributeValuesIgnoreCase(attr string, value []string) {
 	deleteValues := currentValues.Difference(newValues).ToSlice()
 	sort.Strings(deleteValues)
 
-	e.AddAttributeValues(attr, addValues)
-	e.DeleteAttributeValues(attr, deleteValues)
+	e.AddAttributeValuesIgnoreCase(attr, addValues, true)
+	e.DeleteAttributeValuesIgnoreCase(attr, deleteValues, true)
 }
 
 // syncAttributeValuesCaseSensitive will add and remove values from the attribute
