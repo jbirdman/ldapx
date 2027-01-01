@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func newModifyTestConn(t *testing.T, resultCodes ...int64) *Conn {
+func newLDAPTestConn(t *testing.T, resultCodes ...int64) *Conn {
 	t.Helper()
 
 	clientConn, serverConn := net.Pipe()
@@ -30,9 +30,10 @@ func newModifyTestConn(t *testing.T, resultCodes ...int64) *Conn {
 				return
 			}
 
+			responseTag := packet.Children[1].Tag + 1
 			response := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "LDAP Response")
 			response.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, messageID, "Message ID"))
-			op := ber.Encode(ber.ClassApplication, ber.TypeConstructed, ldap.ApplicationModifyResponse, nil, "Modify Response")
+			op := ber.Encode(ber.ClassApplication, ber.TypeConstructed, responseTag, nil, "LDAP Response")
 			op.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagEnumerated, resultCode, "resultCode"))
 			op.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "matchedDN"))
 			op.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "diagnosticMessage"))
@@ -60,7 +61,7 @@ func TestEntry_UpdateRetryAfterFailure(t *testing.T) {
 	entry.ChangeType = ChangeUpdate
 	entry.AddAttributeValue("cn", "test")
 
-	conn := newModifyTestConn(t, int64(ldap.LDAPResultUnwillingToPerform), int64(ldap.LDAPResultSuccess))
+	conn := newLDAPTestConn(t, int64(ldap.LDAPResultUnwillingToPerform), int64(ldap.LDAPResultSuccess))
 
 	err := entry.Update(conn)
 	require.Error(t, err)
@@ -71,6 +72,19 @@ func TestEntry_UpdateRetryAfterFailure(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, entry.Changed())
 	assert.True(t, entry.committed)
+}
+
+func TestEntry_UpdateDeleteWithoutChanges(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.ChangeType = ChangeDelete
+	require.False(t, entry.Changed())
+
+	conn := newLDAPTestConn(t, int64(ldap.LDAPResultSuccess))
+
+	err := entry.Update(conn)
+	require.NoError(t, err)
+	assert.True(t, entry.committed)
+	assert.False(t, entry.Changed())
 }
 
 func TestEntry_UpdateUnsupportedChangeType(t *testing.T) {

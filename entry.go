@@ -178,7 +178,7 @@ func (e *Entry) AddAttributeChange(action string, attr string, value []string) {
 
 func (e *Entry) Update(conn *Conn) error {
 	// Update the entry
-	if !e.Changed() {
+	if !e.Changed() && e.ChangeType != ChangeDelete {
 		return nil
 	}
 
