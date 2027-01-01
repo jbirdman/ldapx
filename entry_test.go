@@ -54,6 +54,19 @@ func TestEntry_ReplaceAttributeValuesMissingEmptyIsNoop(t *testing.T) {
 	assert.Equal(t, 0, len(entry.Changes))
 }
 
+func TestEntry_ReplaceAttributeValuesExistingEmptyDeletes(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.Attributes.PutEntryAttribute(ldap.NewEntryAttribute("Description", []string{"old"}))
+	entry.ResetChanges()
+
+	entry.ReplaceAttributeValues("description", nil)
+
+	assert.False(t, entry.AttributeExists("description"))
+	assert.Equal(t, []AttributeChange{
+		{Action: "delete", Attr: "Description"},
+	}, entry.Changes)
+}
+
 func TestEntry_ReplaceAttributeIdempotent(t *testing.T) {
 	entry := NewEntry("cn=test")
 
