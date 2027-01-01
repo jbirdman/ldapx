@@ -1,7 +1,6 @@
 package ldapx
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/go-ldap/ldap/v3"
@@ -18,20 +17,7 @@ func ParseDN(str string) (*DN, error) {
 
 // ToString returns the string representation of the DN.
 func (dn *DN) ToString() string {
-	dnc := make([]string, 0, len(dn.RDNs))
-	for _, c := range dn.RDNs {
-		dnc = append(dnc, joinRDNAttrs(c))
-	}
-	return strings.Join(dnc, ",")
-}
-
-// joinRDNAttrs joins the attributes of the RDN into a string.
-func joinRDNAttrs(rdn *ldap.RelativeDN) string {
-	attrs := make([]string, 0, len(rdn.Attributes))
-	for _, a := range rdn.Attributes {
-		attrs = append(attrs, fmt.Sprintf("%s=%s", a.Type, a.Value))
-	}
-	return strings.Join(attrs, "+")
+	return (*ldap.DN)(dn).String()
 }
 
 // Append appends the given attribute and value to the DN.
@@ -46,6 +32,9 @@ func (dn *DN) Append(attr, value string) {
 
 // IsDN returns true if the string is a DN.
 func IsDN(dn string) bool {
+	if strings.TrimSpace(dn) == "" {
+		return false
+	}
 	_, err := ParseDN(dn)
 
 	return err == nil
