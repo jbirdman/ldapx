@@ -13,6 +13,9 @@ func (c *Conn) Lookup(dn string) (*Entry, error) {
 	if err != nil {
 		return nil, err
 	}
+	if result == nil || len(result.Entries) == 0 {
+		return nil, ldap.NewError(ldap.LDAPResultNoSuchObject, fmt.Errorf("entry not found: %s", dn))
+	}
 
 	return NewEntryFromLdapEntry(result.Entries[0]), nil
 }

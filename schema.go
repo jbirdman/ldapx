@@ -1,6 +1,8 @@
 package ldapx
 
 import (
+	"fmt"
+
 	"github.com/go-ldap/ldap/v3"
 )
 
@@ -43,6 +45,9 @@ func (c *Conn) Schema() (*LDAPSchema, error) {
 	if err != nil {
 		return nil, err
 	}
+	if rootDSE == nil {
+		return nil, fmt.Errorf("root DSE not found")
+	}
 
 	//
 	result, err := c.Search(NewSearchRequest(
@@ -72,7 +77,7 @@ func (c *Conn) Schema() (*LDAPSchema, error) {
 			ObjectClasses:   e.GetAttributeValues("objectClasses"),
 		}, nil
 	}
-	return nil, err
+	return nil, fmt.Errorf("schema entry not found")
 }
 
 // rootDSE returns the RootDSE.
@@ -117,7 +122,7 @@ func rootDSE(conn *ldap.Conn) (*RootDSE, error) {
 			VendorVersion:                e.GetAttributeValue("vendorVersion"),
 		}, nil
 	}
-	return nil, nil
+	return nil, fmt.Errorf("root DSE not found")
 }
 
 // RootDSE returns the RootDSE.

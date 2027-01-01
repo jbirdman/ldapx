@@ -35,7 +35,11 @@ func newLDAPTestClient(t *testing.T, resultCodes ...int64) *ldap.Conn {
 				return
 			}
 
-			responseTag := packet.Children[1].Tag + 1
+			requestTag := packet.Children[1].Tag
+			responseTag := requestTag + 1
+			if requestTag == ldap.ApplicationSearchRequest {
+				responseTag = ldap.ApplicationSearchResultDone
+			}
 			response := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "LDAP Response")
 			response.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, messageID, "Message ID"))
 			op := ber.Encode(ber.ClassApplication, ber.TypeConstructed, responseTag, nil, "LDAP Response")

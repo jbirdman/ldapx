@@ -28,6 +28,7 @@ func (p *fakePool) Get() (interface{}, error) {
 
 func (p *fakePool) Put(conn interface{}) error {
 	p.puts++
+	p.conns = append(p.conns, conn.(*ldap.Conn))
 	return nil
 }
 
@@ -68,6 +69,67 @@ func TestConn_NewTxCopiesBaseConfig(t *testing.T) {
 
 	require.NoError(t, tx.Close())
 	assert.Equal(t, 0, pl.releases)
+}
+
+func TestConn_LookupEmptyResult(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultSuccess))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+	dn := "cn=missing,dc=example,dc=com"
+
+	entry, err := c.Lookup(dn)
+
+	require.Error(t, err)
+	assert.True(t, ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject))
+	assert.Nil(t, entry)
+}
+
+func TestConn_RootDSEEmptyResult(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultSuccess))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	root, err := c.RootDSE()
+
+	require.Error(t, err)
+	assert.Nil(t, root)
+}
+
+func TestConn_SchemaRootDSEEmptyResult(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultSuccess))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	schema, err := c.Schema()
+
+	require.Error(t, err)
+	assert.Nil(t, schema)
+}
+
+func TestConn_UpdateEntryNilResult(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultNoSuchObject))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	err := c.UpdateEntry("cn=new,dc=example,dc=com", func(entry *Entry) (*Entry, error) {
+		return nil, nil
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "nil entry")
+}
+
+func TestConn_UpdateEntryDeleteWithoutChanges(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultNoSuchObject), int64(ldap.LDAPResultSuccess))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	err := c.UpdateEntry("cn=new,dc=example,dc=com", func(entry *Entry) (*Entry, error) {
+		entry.ChangeType = ChangeDelete
+		return entry, nil
+	})
+
+	require.NoError(t, err)
 }
 
 func TestConn_ComparePoolError(t *testing.T) {

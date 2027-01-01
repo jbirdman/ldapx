@@ -1,5 +1,7 @@
 package ldapx
 
+import "fmt"
+
 // EntryUpdateFunc is a function that can be used to update an entry.
 type EntryUpdateFunc func(*Entry) (*Entry, error)
 
@@ -13,11 +15,11 @@ func (c *Conn) UpdateEntry(dn string, f EntryUpdateFunc) error {
 	if err != nil {
 		return err
 	}
-
-	if entry.Changed() {
-		return entry.Update(c)
+	if entry == nil {
+		return fmt.Errorf("update function returned nil entry")
 	}
-	return nil
+
+	return entry.Update(c)
 }
 
 // Update updates the given entry.
