@@ -1,6 +1,8 @@
 package ldapx
 
 import (
+	"sort"
+
 	mapset "github.com/deckarep/golang-set/v2"
 	"github.com/jbirdman/caseinsensitiveset"
 )
@@ -21,14 +23,19 @@ func (e *Entry) SyncAttributeValuesIgnoreCase(attr string, values []string, igno
 	}
 }
 
-// syncAttributeValuesCaseSensitive will add and remove values from the attribute
+// syncAttributeValuesIgnoreCase will add and remove values from the attribute
 // to match the values provided, ignoring case.
 func (e *Entry) syncAttributeValuesIgnoreCase(attr string, value []string) {
 	currentValues := caseinsensitiveset.NewCaseInsensitiveSet(e.GetAttributeValues(attr)...)
 	newValues := caseinsensitiveset.NewCaseInsensitiveSet(value...)
 
-	e.AddAttributeValues(attr, newValues.Difference(currentValues).ToSlice())
-	e.DeleteAttributeValues(attr, currentValues.Difference(newValues).ToSlice())
+	addValues := newValues.Difference(currentValues).ToSlice()
+	sort.Strings(addValues)
+	deleteValues := currentValues.Difference(newValues).ToSlice()
+	sort.Strings(deleteValues)
+
+	e.AddAttributeValues(attr, addValues)
+	e.DeleteAttributeValues(attr, deleteValues)
 }
 
 // syncAttributeValuesCaseSensitive will add and remove values from the attribute
@@ -37,6 +44,11 @@ func (e *Entry) syncAttributeValuesCaseSensitive(attr string, value []string) {
 	currentValues := mapset.NewSet(e.GetAttributeValues(attr)...)
 	newValues := mapset.NewSet(value...)
 
-	e.AddAttributeValues(attr, newValues.Difference(currentValues).ToSlice())
-	e.DeleteAttributeValues(attr, currentValues.Difference(newValues).ToSlice())
+	addValues := newValues.Difference(currentValues).ToSlice()
+	sort.Strings(addValues)
+	deleteValues := currentValues.Difference(newValues).ToSlice()
+	sort.Strings(deleteValues)
+
+	e.AddAttributeValues(attr, addValues)
+	e.DeleteAttributeValues(attr, deleteValues)
 }
