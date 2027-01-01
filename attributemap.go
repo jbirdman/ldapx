@@ -52,21 +52,36 @@ func (m AttributeMap) Rename(from, to string) {
 	}
 
 	// Get the attribute
-	v := m[strings.ToLower(from)]
+	v := m.Get(from)
 
 	// If it doesn't exist, do nothing
 	if v == nil {
 		return
 	}
 
-	// Rename the attribute in the value
-	v.Name = to
+	// Build the values, merging with an existing target attribute
+	values := append([]string(nil), v.Values...)
+	if target := m.Get(to); target != nil {
+		values = append([]string(nil), target.Values...)
+		for _, value := range v.Values {
+			found := false
+			for _, existing := range values {
+				if value == existing {
+					found = true
+					break
+				}
+			}
+			if !found {
+				values = append(values, value)
+			}
+		}
+	}
 
-	// Add "new" version
-	m.PutEntryAttribute(v)
-
-	// And delete old attribute
+	// Delete old attribute
 	m.Delete(from)
+
+	// Put a new attribute with copied values
+	m.PutEntryAttribute(ldap.NewEntryAttribute(to, values))
 }
 
 func (m AttributeMap) AttributeExists(attr string) bool {

@@ -3,6 +3,7 @@ package ldapx
 import (
 	"testing"
 
+	"github.com/go-ldap/ldap/v3"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -120,6 +121,58 @@ func TestBuildAddRequestUsesCurrentAttributes(t *testing.T) {
 		"mail":        {"b@example.com"},
 		"description": {"new"},
 	}, attrs)
+}
+
+func TestEntry_RenameAttribute(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValues("cn", []string{"test"})
+	entry.AddAttributeValues("description", []string{"one", "two"})
+	entry.ResetChanges()
+
+	entry.RenameAttribute("description", "title")
+
+	assert.Nil(t, entry.GetAttributeValues("description"))
+	assert.Equal(t, []string{"one", "two"}, entry.GetAttributeValues("title"))
+	assert.Equal(t, []AttributeChange{
+		{Action: "add", Attr: "title", Value: []string{"one", "two"}},
+		{Action: "delete", Attr: "description"},
+	}, entry.Changes)
+
+	entry.RenameAttribute("description", "title")
+	assert.Equal(t, 2, len(entry.Changes))
+}
+
+func TestEntry_RenameAttributeMergesTarget(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValues("title", []string{"existing"})
+	entry.AddAttributeValues("description", []string{"new", "existing"})
+	entry.ResetChanges()
+
+	entry.RenameAttribute("description", "title")
+
+	assert.Nil(t, entry.GetAttributeValues("description"))
+	assert.Equal(t, []string{"existing", "new"}, entry.GetAttributeValues("title"))
+	assert.Equal(t, []AttributeChange{
+		{Action: "add", Attr: "title", Value: []string{"new"}},
+		{Action: "delete", Attr: "description"},
+	}, entry.Changes)
+}
+
+func TestAttributeMap_RenameCopiesAttribute(t *testing.T) {
+	original := ldap.NewEntryAttribute("description", []string{"one"})
+	m := NewAttributeMap()
+	m.PutEntryAttribute(original)
+
+	m.Rename("description", "title")
+
+	assert.Equal(t, "description", original.Name)
+	assert.Equal(t, []string{"one"}, original.Values)
+	renamed := m.Get("title")
+	if assert.NotNil(t, renamed) {
+		assert.Equal(t, "title", renamed.Name)
+		renamed.Values[0] = "changed"
+		assert.Equal(t, []string{"one"}, original.Values)
+	}
 }
 
 func TestEntry_DeleteAttributeIdempotent(t *testing.T) {

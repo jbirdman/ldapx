@@ -265,7 +265,14 @@ func buildDelRequest(dn string) *ldap.DelRequest {
 
 // RenameAttribute renames an attribute
 func (e *Entry) RenameAttribute(from, to string) {
-	e.Attributes.Rename(from, to)
+	if strings.EqualFold(from, to) || !e.AttributeExists(from) {
+		return
+	}
+	values := append([]string(nil), e.GetAttributeValues(from)...)
+	if len(values) > 0 {
+		e.AddAttributeValues(to, values)
+	}
+	e.DeleteAttribute(from)
 }
 
 // ToJSON returns the entry as a JSON string
