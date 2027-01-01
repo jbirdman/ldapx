@@ -96,6 +96,32 @@ func TestEntry_DeleteAttributeValuesIdempotent(t *testing.T) {
 	assert.Equal(t, 2, len(entry.Changes))
 }
 
+func TestBuildAddRequestUsesCurrentAttributes(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValues("cn", []string{"test"})
+	entry.AddAttributeValues("mail", []string{"a@example.com", "b@example.com"})
+	entry.DeleteAttributeValues("mail", []string{"a@example.com"})
+	entry.AddAttributeValues("description", []string{"old"})
+	entry.ReplaceAttributeValues("description", []string{"new"})
+	entry.AddAttributeValues("telephoneNumber", []string{"123"})
+	entry.DeleteAttribute("telephoneNumber")
+
+	req := buildAddRequest(entry)
+
+	assert.Equal(t, "cn=test", req.DN)
+	assert.Len(t, req.Attributes, 3)
+
+	attrs := make(map[string][]string)
+	for _, attr := range req.Attributes {
+		attrs[attr.Type] = attr.Vals
+	}
+	assert.Equal(t, map[string][]string{
+		"cn":          {"test"},
+		"mail":        {"b@example.com"},
+		"description": {"new"},
+	}, attrs)
+}
+
 func TestEntry_DeleteAttributeIdempotent(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.AddAttributeValues("cn", []string{"test"})

@@ -191,7 +191,7 @@ func (e *Entry) Update(conn *Conn) error {
 	switch e.ChangeType {
 	case ChangeAdd:
 		// Add the entry
-		err = conn.Add(buildAddRequest(e.DN, e.Changes))
+		err = conn.Add(buildAddRequest(e))
 	case ChangeUpdate:
 		// Modify the entry
 		err = conn.Modify(buildModifyRequest(e.DN, e.Changes))
@@ -221,20 +221,20 @@ func (e *Entry) Clone() *Entry {
 	return dest
 }
 
-// buildAddRequest builds an add request from the changes
-func buildAddRequest(dn string, changes []AttributeChange) *ldap.AddRequest {
+// buildAddRequest builds an add request from the current attributes
+func buildAddRequest(e *Entry) *ldap.AddRequest {
 	// Build the add request
-	r := NewAddRequest(dn, nil)
+	r := NewAddRequest(e.DN, nil)
 
-	// Add the attributes
-	for _, change := range changes {
-		// Check if the attribute is being deleted
-		if change.Action != "add" && change.Action != "replace" {
-			// Skip the attribute
+	// Add the attributes in a stable order
+	names := e.AttributeNames()
+	sort.Strings(names)
+	for _, name := range names {
+		values := e.GetAttributeValues(name)
+		if len(values) == 0 {
 			continue
 		}
-		// Add the attribute
-		r.Attribute(change.Attr, change.Value)
+		r.Attribute(name, values)
 	}
 
 	return r
