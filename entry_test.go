@@ -303,6 +303,34 @@ func TestAttributeMap_RenameCopiesAttribute(t *testing.T) {
 	}
 }
 
+func TestEntry_BinaryAttributeValuesPreserved(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.Attributes.PutEntryAttribute(&ldap.EntryAttribute{
+		Name:       "jpegPhoto",
+		Values:     []string{"\x80\x00", "\x81\x01"},
+		ByteValues: [][]byte{{0x80, 0x00}, {0x81, 0x01}},
+	})
+	entry.ResetChanges()
+
+	entry.AddAttributeValue("jpegPhoto", "\x02\x03")
+	attr := entry.Attributes.Get("jpegPhoto")
+	if assert.NotNil(t, attr) {
+		assert.Equal(t, [][]byte{{0x80, 0x00}, {0x81, 0x01}, {0x02, 0x03}}, attr.ByteValues)
+	}
+
+	entry.DeleteAttributeValue("jpegPhoto", "\x80\x00")
+	attr = entry.Attributes.Get("jpegPhoto")
+	if assert.NotNil(t, attr) {
+		assert.Equal(t, [][]byte{{0x81, 0x01}, {0x02, 0x03}}, attr.ByteValues)
+	}
+
+	entry.RenameAttribute("jpegPhoto", "photo")
+	renamed := entry.Attributes.Get("photo")
+	if assert.NotNil(t, renamed) {
+		assert.Equal(t, [][]byte{{0x81, 0x01}, {0x02, 0x03}}, renamed.ByteValues)
+	}
+}
+
 func TestEntry_AttributeMetadataPreserved(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.Attributes.PutEntryAttribute(ldap.NewEntryAttribute("CN;lang-en", []string{"one", "two"}))

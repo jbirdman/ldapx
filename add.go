@@ -32,6 +32,7 @@ func (e *Entry) AddAttributeValuesIgnoreCase(attr string, value []string, ignore
 	}
 
 	values := append([]string(nil), a.Values...)
+	byteValues := attributeByteValues(a)
 	var addedValues []string //nolint:prealloc
 
 	for _, o := range value {
@@ -51,11 +52,15 @@ func (e *Entry) AddAttributeValuesIgnoreCase(attr string, value []string, ignore
 		// If the value was not found, add it to the added values
 		addedValues = append(addedValues, o)
 		values = append(values, o)
+		byteValues = append(byteValues, []byte(o))
 	}
 
 	// Add the attribute change to the entry
 	if len(addedValues) > 0 {
-		e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(a.Name, values))
+		updated := cloneEntryAttribute(a)
+		updated.Values = values
+		updated.ByteValues = byteValues
+		e.Attributes.PutEntryAttribute(updated)
 		e.AddAttributeChange("add", a.Name, addedValues)
 	}
 }

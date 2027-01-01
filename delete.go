@@ -1,7 +1,6 @@
 package ldapx
 
 import (
-	"github.com/go-ldap/ldap/v3"
 	"strings"
 )
 
@@ -13,8 +12,10 @@ func (e *Entry) DeleteAttributeValuesIgnoreCase(attr string, value []string, ign
 	}
 	var deletedValues []string
 	var remainingValues []string
+	byteValues := attributeByteValues(a)
+	var remainingByteValues [][]byte
 
-	for _, o := range a.Values {
+	for i, o := range a.Values {
 		var found bool
 		for _, d := range value {
 			if (o == d) || (ignoreCase && strings.EqualFold(o, d)) {
@@ -28,6 +29,7 @@ func (e *Entry) DeleteAttributeValuesIgnoreCase(attr string, value []string, ign
 			deletedValues = append(deletedValues, o)
 		} else {
 			remainingValues = append(remainingValues, o)
+			remainingByteValues = append(remainingByteValues, byteValues[i])
 		}
 	}
 
@@ -42,7 +44,10 @@ func (e *Entry) DeleteAttributeValuesIgnoreCase(attr string, value []string, ign
 		e.AddAttributeChange("delete", a.Name, nil)
 	} else {
 		// Some values were deleted
-		e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(a.Name, remainingValues))
+		updated := cloneEntryAttribute(a)
+		updated.Values = remainingValues
+		updated.ByteValues = remainingByteValues
+		e.Attributes.PutEntryAttribute(updated)
 		e.AddAttributeChange("delete", a.Name, deletedValues)
 	}
 }

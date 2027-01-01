@@ -47,16 +47,33 @@ func cloneEntryAttribute(a *ldap.EntryAttribute) *ldap.EntryAttribute {
 	}
 
 	clone := &ldap.EntryAttribute{
-		Name:   a.Name,
-		Values: append([]string(nil), a.Values...),
-	}
-	if a.ByteValues != nil {
-		clone.ByteValues = make([][]byte, len(a.ByteValues))
-		for i, value := range a.ByteValues {
-			clone.ByteValues[i] = append([]byte(nil), value...)
-		}
+		Name:       a.Name,
+		Values:     append([]string(nil), a.Values...),
+		ByteValues: copyByteValues(a.ByteValues),
 	}
 	return clone
+}
+
+func copyByteValues(values [][]byte) [][]byte {
+	if values == nil {
+		return nil
+	}
+	cloned := make([][]byte, len(values))
+	for i, value := range values {
+		cloned[i] = append([]byte(nil), value...)
+	}
+	return cloned
+}
+
+func attributeByteValues(a *ldap.EntryAttribute) [][]byte {
+	if len(a.ByteValues) == len(a.Values) {
+		return copyByteValues(a.ByteValues)
+	}
+	values := make([][]byte, len(a.Values))
+	for i, value := range a.Values {
+		values[i] = []byte(value)
+	}
+	return values
 }
 
 // Delete removes the attribute with the given name from the map.
@@ -81,9 +98,12 @@ func (m AttributeMap) Rename(from, to string) {
 
 	// Build the values, merging with an existing target attribute
 	values := append([]string(nil), v.Values...)
+	byteValues := attributeByteValues(v)
 	if target := m.Get(to); target != nil {
 		values = append([]string(nil), target.Values...)
-		for _, value := range v.Values {
+		byteValues = attributeByteValues(target)
+		sourceBytes := attributeByteValues(v)
+		for i, value := range v.Values {
 			found := false
 			for _, existing := range values {
 				if value == existing {
@@ -93,6 +113,7 @@ func (m AttributeMap) Rename(from, to string) {
 			}
 			if !found {
 				values = append(values, value)
+				byteValues = append(byteValues, sourceBytes[i])
 			}
 		}
 	}
@@ -101,7 +122,7 @@ func (m AttributeMap) Rename(from, to string) {
 	m.Delete(from)
 
 	// Put a new attribute with copied values
-	m.PutEntryAttribute(ldap.NewEntryAttribute(to, values))
+	m.PutEntryAttribute(&ldap.EntryAttribute{Name: to, Values: values, ByteValues: byteValues})
 }
 
 func (m AttributeMap) AttributeExists(attr string) bool {
