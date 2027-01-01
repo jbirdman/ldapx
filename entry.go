@@ -159,7 +159,7 @@ func (e *Entry) GetAttributeValues(attribute string) []string {
 	if v == nil {
 		return nil
 	}
-	return v.Values
+	return append([]string(nil), v.Values...)
 }
 
 func (e *Entry) GetAttributeValue(attribute string) string {
@@ -173,7 +173,7 @@ func (e *Entry) GetAttributeValue(attribute string) string {
 
 func (e *Entry) AddAttributeChange(action string, attr string, value []string) {
 	// Add the attribute change
-	e.Changes = append(e.Changes, AttributeChange{Action: action, Attr: attr, Value: value})
+	e.Changes = append(e.Changes, AttributeChange{Action: action, Attr: attr, Value: append([]string(nil), value...)})
 }
 
 func (e *Entry) Update(conn *Conn) error {

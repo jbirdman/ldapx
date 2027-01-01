@@ -23,20 +23,40 @@ func (m AttributeMap) AttributeNames() []string {
 	return names
 }
 
-// Get returns the attribute with the given name.
+// Get returns a copy of the attribute with the given name.
 func (m AttributeMap) Get(attr string) *ldap.EntryAttribute {
-	v := m[strings.ToLower(attr)]
-	return v
+	return cloneEntryAttribute(m[strings.ToLower(attr)])
 }
 
-// Put adds the attribute to the map.
+// Put adds a copy of the attribute to the map.
 func (m AttributeMap) Put(attr string, value *ldap.EntryAttribute) {
-	m[strings.ToLower(attr)] = value
+	m[strings.ToLower(attr)] = cloneEntryAttribute(value)
 }
 
-// PutEntryAttribute adds the attribute from the given LDAP entry to the map
+// PutEntryAttribute adds a copy of the attribute from the given LDAP entry to the map
 func (m AttributeMap) PutEntryAttribute(value *ldap.EntryAttribute) {
-	m[strings.ToLower(value.Name)] = value
+	if value == nil {
+		return
+	}
+	m[strings.ToLower(value.Name)] = cloneEntryAttribute(value)
+}
+
+func cloneEntryAttribute(a *ldap.EntryAttribute) *ldap.EntryAttribute {
+	if a == nil {
+		return nil
+	}
+
+	clone := &ldap.EntryAttribute{
+		Name:   a.Name,
+		Values: append([]string(nil), a.Values...),
+	}
+	if a.ByteValues != nil {
+		clone.ByteValues = make([][]byte, len(a.ByteValues))
+		for i, value := range a.ByteValues {
+			clone.ByteValues[i] = append([]byte(nil), value...)
+		}
+	}
+	return clone
 }
 
 // Delete removes the attribute with the given name from the map.

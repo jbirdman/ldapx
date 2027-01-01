@@ -31,11 +31,12 @@ func (e *Entry) AddAttributeValuesIgnoreCase(attr string, value []string, ignore
 		return
 	}
 
+	values := append([]string(nil), a.Values...)
 	var addedValues []string //nolint:prealloc
 
 	for _, o := range value {
 		var found bool
-		for _, d := range a.Values {
+		for _, d := range values {
 			if (o == d) || (ignoreCase && strings.EqualFold(o, d)) {
 				found = true
 				break
@@ -49,11 +50,12 @@ func (e *Entry) AddAttributeValuesIgnoreCase(attr string, value []string, ignore
 
 		// If the value was not found, add it to the added values
 		addedValues = append(addedValues, o)
-		a.Values = append(a.Values, o)
+		values = append(values, o)
 	}
 
 	// Add the attribute change to the entry
 	if len(addedValues) > 0 {
+		e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(a.Name, values))
 		e.AddAttributeChange("add", attr, addedValues)
 	}
 }

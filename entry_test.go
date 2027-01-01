@@ -123,6 +123,36 @@ func TestBuildAddRequestUsesCurrentAttributes(t *testing.T) {
 	}, attrs)
 }
 
+func TestEntry_AttributeCopiesAreIndependent(t *testing.T) {
+	ldapAttr := ldap.NewEntryAttribute("cn", []string{"test"})
+	entry := NewEntryFromLdapEntry(&ldap.Entry{DN: "cn=test", Attributes: []*ldap.EntryAttribute{ldapAttr}})
+	ldapAttr.Values[0] = "changed"
+
+	assert.Equal(t, "test", entry.GetAttributeValue("cn"))
+
+	values := entry.GetAttributeValues("cn")
+	values[0] = "changed"
+	assert.Equal(t, "test", entry.GetAttributeValue("cn"))
+
+	attr := entry.Attributes.Get("cn")
+	attr.Values[0] = "changed"
+	assert.Equal(t, "test", entry.GetAttributeValue("cn"))
+
+	entry.AddAttributeValue("cn", "other")
+	assert.Equal(t, []string{"test"}, entry.originalAttributes.Get("cn").Values)
+
+	changeValues := []string{"one", "two"}
+	entry.AddAttributeChange("add", "cn", changeValues)
+	changeValues[0] = "changed"
+	assert.Equal(t, []string{"one", "two"}, entry.Changes[len(entry.Changes)-1].Value)
+
+	replaceValues := []string{"replacement"}
+	entry.ReplaceAttributeValues("cn", replaceValues)
+	replaceValues[0] = "changed"
+	assert.Equal(t, []string{"replacement"}, entry.GetAttributeValues("cn"))
+	assert.Equal(t, []string{"replacement"}, entry.Changes[len(entry.Changes)-1].Value)
+}
+
 func TestEntry_AddAttributeValuesMissingDeduplicatesAndCopies(t *testing.T) {
 	entry := NewEntry("cn=test")
 	input := []string{"Test", "test", "other"}
