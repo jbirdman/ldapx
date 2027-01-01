@@ -393,6 +393,36 @@ func TestLDAPPoolTimeoutRetainsIdleConnection(t *testing.T) {
 	assert.Equal(t, 0, closed)
 }
 
+func TestLDAPPoolTimeoutPreservesIdleTimestamp(t *testing.T) {
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 1,
+		MaxCap:  1,
+		Factory: func(time.Duration) (*ldap.Conn, error) {
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	p.Put(first)
+
+	entry := <-p.idle
+	entry.since = entry.since.Add(-time.Hour)
+	p.idle <- entry
+
+	_, err = p.Get(0)
+	assert.ErrorIs(t, err, errPoolTimeout)
+
+	requeued := <-p.idle
+	assert.Same(t, first, requeued.conn)
+	assert.Equal(t, entry.since, requeued.since)
+}
+
 func TestLDAPPoolConcurrentAccess(t *testing.T) {
 	var created atomic.Int64
 	var closed atomic.Int64

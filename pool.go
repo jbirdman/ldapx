@@ -166,7 +166,7 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 				return nil, errPoolClosed
 			}
 			if time.Until(deadline) <= 0 {
-				p.Put(entry.conn)
+				p.putIdle(entry)
 				return nil, errPoolTimeout
 			}
 			if !p.validIdle(entry, deadline) {
@@ -184,7 +184,7 @@ func (p *ldapPool) Get(timeout time.Duration) (*ldap.Conn, error) {
 				return nil, errPoolClosed
 			}
 			if time.Until(deadline) <= 0 {
-				p.Put(entry.conn)
+				p.putIdle(entry)
 				return nil, errPoolTimeout
 			}
 			if !p.validIdle(entry, deadline) {
@@ -247,19 +247,22 @@ func (p *ldapPool) Put(conn *ldap.Conn) {
 	if conn == nil {
 		return
 	}
+	p.putIdle(idleConnection{conn: conn, since: time.Now()})
+}
 
+func (p *ldapPool) putIdle(entry idleConnection) {
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
-		p.closeAndRelease(conn)
+		p.closeAndRelease(entry.conn)
 		return
 	}
 	select {
-	case p.idle <- idleConnection{conn: conn, since: time.Now()}:
+	case p.idle <- entry:
 		p.mu.Unlock()
 	default:
 		p.mu.Unlock()
-		p.closeAndRelease(conn)
+		p.closeAndRelease(entry.conn)
 	}
 }
 
