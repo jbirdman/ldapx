@@ -21,7 +21,7 @@ const (
 type Entry struct {
 	DN                 string            `json:"dn"`                   // DN is the distinguished name of the entry
 	ChangeType         string            `json:"change_type"`          // ChangeType is the type of change to be applied to the entry
-	Attributes         AttributeMap      `json:"attributes,omitempty"` // Attributes is a map of attribute name to attribute
+	Attributes         AttributeMap      `json:"attributes,omitempty"` // Attributes is a map of attribute name to attribute; direct writes do not record changes, use Entry methods
 	Changes            []AttributeChange `json:"changes,omitempty"`    // Changes is a list of changes to be applied to the entry
 	committed          bool              // committed is true if the entry has been committed to the server
 	originalAttributes AttributeMap      // originalAttributes is a copy of the attributes when the entry was created
