@@ -123,6 +123,29 @@ func TestBuildAddRequestUsesCurrentAttributes(t *testing.T) {
 	}, attrs)
 }
 
+func TestEntry_Clone(t *testing.T) {
+	ldapAttr := ldap.NewEntryAttribute("cn", []string{"test"})
+	entry := NewEntryFromLdapEntry(&ldap.Entry{DN: "cn=test", Attributes: []*ldap.EntryAttribute{ldapAttr}})
+	entry.AddAttributeValue("description", "original")
+	entry.committed = true
+
+	clone := entry.Clone()
+
+	assert.Equal(t, entry.DN, clone.DN)
+	assert.Equal(t, entry.ChangeType, clone.ChangeType)
+	assert.Equal(t, entry.Changes, clone.Changes)
+	assert.Equal(t, entry.committed, clone.committed)
+	assert.Equal(t, []string{"test"}, clone.GetAttributeValues("cn"))
+
+	clone.AddAttributeValue("cn", "other")
+	clone.Changes[0].Value[0] = "changed"
+
+	assert.Equal(t, []string{"test"}, entry.GetAttributeValues("cn"))
+	assert.Equal(t, []string{"original"}, entry.Changes[0].Value)
+	assert.Equal(t, []string{"test"}, entry.originalAttributes.Get("cn").Values)
+	assert.Equal(t, []string{"test"}, clone.originalAttributes.Get("cn").Values)
+}
+
 func TestEntry_AttributeCopiesAreIndependent(t *testing.T) {
 	ldapAttr := ldap.NewEntryAttribute("cn", []string{"test"})
 	entry := NewEntryFromLdapEntry(&ldap.Entry{DN: "cn=test", Attributes: []*ldap.EntryAttribute{ldapAttr}})

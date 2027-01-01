@@ -212,10 +212,27 @@ func (e *Entry) Update(conn *Conn) error {
 
 func (e *Entry) Clone() *Entry {
 	// Clone the entry
-	dest := NewEntry(e.DN)
+	dest := &Entry{
+		DN:                 e.DN,
+		ChangeType:         e.ChangeType,
+		Attributes:         NewAttributeMap(),
+		Changes:            make([]AttributeChange, len(e.Changes)),
+		committed:          e.committed,
+		originalAttributes: NewAttributeMap(),
+	}
 
 	for _, a := range e.AttributeNames() {
-		dest.AddAttributeValues(a, e.GetAttributeValues(a))
+		dest.Attributes.PutEntryAttribute(e.Attributes.Get(a))
+	}
+	for i, change := range e.Changes {
+		dest.Changes[i] = AttributeChange{
+			Action: change.Action,
+			Attr:   change.Attr,
+			Value:  append([]string(nil), change.Value...),
+		}
+	}
+	for _, a := range e.originalAttributes.AttributeNames() {
+		dest.originalAttributes.PutEntryAttribute(e.originalAttributes.Get(a))
 	}
 
 	return dest
