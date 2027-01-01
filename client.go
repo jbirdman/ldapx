@@ -126,7 +126,10 @@ func (c *Conn) Close() error {
 
 func bind(conn *ldap.Conn, bindDN string, bindPassword string) error {
 	if bindPassword == "" {
-		return conn.UnauthenticatedBind(bindDN)
+		if bindDN != "" {
+			return fmt.Errorf("bind DN %q requires a non-empty password", bindDN)
+		}
+		return conn.UnauthenticatedBind("")
 	}
 	return conn.Bind(bindDN, bindPassword)
 }

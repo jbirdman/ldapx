@@ -103,6 +103,15 @@ func TestURLHost(t *testing.T) {
 	}
 }
 
+func TestBindEmptyPassword(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultSuccess))
+	require.NoError(t, bind(ldapConn, "", ""))
+
+	err := bind(nil, "cn=admin,dc=example,dc=com", "")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "non-empty password")
+}
+
 func TestConn_NewTxCopiesBaseConfig(t *testing.T) {
 	pl := &fakePool{}
 	base := &Conn{
