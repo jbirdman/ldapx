@@ -218,7 +218,11 @@ func (e *Entry) Update(conn *Conn) error {
 		err = conn.Add(buildAddRequest(e))
 	case ChangeUpdate:
 		// Modify the entry
-		err = conn.Modify(buildModifyRequest(e.DN, e.Changes))
+		request, buildErr := buildModifyRequest(e.DN, e.Changes)
+		if buildErr != nil {
+			return buildErr
+		}
+		err = conn.Modify(request)
 	case ChangeDelete:
 		// Delete the entry
 		err = conn.Del(buildDelRequest(e.DN))
@@ -282,9 +286,12 @@ func buildAddRequest(e *Entry) *ldap.AddRequest {
 }
 
 // buildModifyRequest builds a modify request from the changes
-func buildModifyRequest(dn string, changes []AttributeChange) *ldap.ModifyRequest {
-	r := NewModifyRequest(dn, nil)
+func buildModifyRequest(dn string, changes []AttributeChange) (*ldap.ModifyRequest, error) {
+	if len(changes) == 0 {
+		return nil, fmt.Errorf("modify request has no changes")
+	}
 
+	r := NewModifyRequest(dn, nil)
 	for _, change := range changes {
 		switch change.Action {
 		case "add":
@@ -293,10 +300,12 @@ func buildModifyRequest(dn string, changes []AttributeChange) *ldap.ModifyReques
 			r.Replace(change.Attr, change.Value)
 		case "delete":
 			r.Delete(change.Attr, change.Value)
+		default:
+			return nil, fmt.Errorf("unsupported change action: %s", change.Action)
 		}
 	}
 
-	return r
+	return r, nil
 }
 
 // buildDelRequest builds a delete request

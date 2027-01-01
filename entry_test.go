@@ -301,6 +301,17 @@ func TestEntry_AttributeMetadataPreserved(t *testing.T) {
 	assert.Equal(t, "CN;lang-en", entry.Changes[2].Attr)
 }
 
+func TestEntry_AddAttributePreservesMetadataInChange(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.Attributes.PutEntryAttribute(ldap.NewEntryAttribute("CN;lang-en", []string{"one"}))
+	entry.ResetChanges()
+
+	entry.AddAttributeValues("cn;lang-en", []string{"two"})
+
+	assert.Equal(t, "CN;lang-en", entry.Changes[0].Attr)
+	assert.Equal(t, []string{"one", "two"}, entry.GetAttributeValues("cn;lang-en"))
+}
+
 func TestEntry_DeleteAttributeIdempotent(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.AddAttributeValues("cn", []string{"test"})

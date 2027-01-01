@@ -56,7 +56,7 @@ func (e *Entry) AddAttributeValuesIgnoreCase(attr string, value []string, ignore
 	// Add the attribute change to the entry
 	if len(addedValues) > 0 {
 		e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(a.Name, values))
-		e.AddAttributeChange("add", attr, addedValues)
+		e.AddAttributeChange("add", a.Name, addedValues)
 	}
 }
 

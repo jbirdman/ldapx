@@ -107,6 +107,30 @@ func TestEntry_UpdateDeleteWithoutChanges(t *testing.T) {
 	assert.False(t, entry.Changed())
 }
 
+func TestBuildModifyRequestErrors(t *testing.T) {
+	_, err := buildModifyRequest("cn=test", nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no changes")
+
+	_, err = buildModifyRequest("cn=test", []AttributeChange{
+		{Action: "invalid", Attr: "cn", Value: []string{"test"}},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unsupported change action")
+}
+
+func TestEntry_UpdateInvalidActionKeepsState(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.ChangeType = ChangeUpdate
+	entry.AddAttributeChange("invalid", "cn", []string{"test"})
+
+	err := entry.Update(&Conn{})
+
+	require.Error(t, err)
+	assert.True(t, entry.Changed())
+	assert.False(t, entry.committed)
+}
+
 func TestEntry_UpdateUnsupportedChangeType(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.AddAttributeValue("cn", "test")
