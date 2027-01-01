@@ -1,6 +1,7 @@
 package ldapx
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -121,7 +122,7 @@ func (e *Entry) AttributeNames() []string {
 func (e *Entry) ToLDIF() string {
 	// Create a string builder
 	var b strings.Builder
-	_, _ = fmt.Fprintf(&b, "dn: %s\n", e.DN)
+	writeLDIFLine(&b, "dn", e.DN)
 
 	// Sort the attributes
 	keys := e.AttributeNames()
@@ -130,12 +131,35 @@ func (e *Entry) ToLDIF() string {
 	// Print the attributes
 	for _, k := range keys {
 		for _, v := range e.Attributes.Get(k).Values {
-			_, _ = fmt.Fprintf(&b, "%s: %s\n", k, v)
+			writeLDIFLine(&b, k, v)
 		}
 	}
 
 	// Return the string
 	return b.String()
+}
+
+func writeLDIFLine(b *strings.Builder, attr, value string) {
+	if needsLDIFBase64(value) {
+		_, _ = fmt.Fprintf(b, "%s:: %s\n", attr, base64.StdEncoding.EncodeToString([]byte(value)))
+		return
+	}
+	_, _ = fmt.Fprintf(b, "%s: %s\n", attr, value)
+}
+
+func needsLDIFBase64(value string) bool {
+	if value == "" {
+		return false
+	}
+	if value[0] == ' ' || value[0] == ':' || value[0] == '<' || value[len(value)-1] == ' ' {
+		return true
+	}
+	for i := 0; i < len(value); i++ {
+		if value[i] < 0x20 || value[i] > 0x7e {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *Entry) Changed() bool {
