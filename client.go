@@ -101,6 +101,7 @@ func OpenURL(url string, bindDN string, bindPassword string, tlsConfig *tls.Conf
 	// Get the schema.
 	schema, err := conn.Schema()
 	if err != nil {
+		pl.Release()
 		return nil, err
 	}
 

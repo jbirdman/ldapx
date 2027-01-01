@@ -1,6 +1,7 @@
 package ldapx
 
 import (
+	"errors"
 	"net"
 	"testing"
 
@@ -26,29 +27,7 @@ func newLDAPTestClient(t *testing.T, resultCodes ...int64) *ldap.Conn {
 		defer serverConn.Close()
 
 		for _, resultCode := range resultCodes {
-			packet, err := ber.ReadPacket(serverConn)
-			if err != nil {
-				return
-			}
-			messageID, ok := packet.Children[0].Value.(int64)
-			if !ok {
-				return
-			}
-
-			requestTag := packet.Children[1].Tag
-			responseTag := requestTag + 1
-			if requestTag == ldap.ApplicationSearchRequest {
-				responseTag = ldap.ApplicationSearchResultDone
-			}
-			response := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "LDAP Response")
-			response.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, messageID, "Message ID"))
-			op := ber.Encode(ber.ClassApplication, ber.TypeConstructed, responseTag, nil, "LDAP Response")
-			op.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagEnumerated, resultCode, "resultCode"))
-			op.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "matchedDN"))
-			op.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "diagnosticMessage"))
-			response.AppendChild(op)
-
-			if _, err := serverConn.Write(response.Bytes()); err != nil {
+			if err := writeLDAPTestResponse(serverConn, resultCode); err != nil {
 				return
 			}
 		}
@@ -63,6 +42,33 @@ func newLDAPTestClient(t *testing.T, resultCodes ...int64) *ldap.Conn {
 	})
 
 	return ldapConn
+}
+
+func writeLDAPTestResponse(conn net.Conn, resultCode int64) error {
+	packet, err := ber.ReadPacket(conn)
+	if err != nil {
+		return err
+	}
+	messageID, ok := packet.Children[0].Value.(int64)
+	if !ok {
+		return errors.New("invalid message ID")
+	}
+
+	requestTag := packet.Children[1].Tag
+	responseTag := requestTag + 1
+	if requestTag == ldap.ApplicationSearchRequest {
+		responseTag = ldap.ApplicationSearchResultDone
+	}
+	response := ber.Encode(ber.ClassUniversal, ber.TypeConstructed, ber.TagSequence, nil, "LDAP Response")
+	response.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagInteger, messageID, "Message ID"))
+	op := ber.Encode(ber.ClassApplication, ber.TypeConstructed, responseTag, nil, "LDAP Response")
+	op.AppendChild(ber.NewInteger(ber.ClassUniversal, ber.TypePrimitive, ber.TagEnumerated, resultCode, "resultCode"))
+	op.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "matchedDN"))
+	op.AppendChild(ber.NewString(ber.ClassUniversal, ber.TypePrimitive, ber.TagOctetString, "", "diagnosticMessage"))
+	response.AppendChild(op)
+
+	_, err = conn.Write(response.Bytes())
+	return err
 }
 
 func TestEntry_UpdateRetryAfterFailure(t *testing.T) {

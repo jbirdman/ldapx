@@ -3,7 +3,9 @@ package ldapx
 import (
 	"crypto/tls"
 	"errors"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/go-ldap/ldap/v3"
 	"github.com/stretchr/testify/assert"
@@ -45,6 +47,42 @@ func (p *fakePool) Release() {
 
 func (p *fakePool) Len() int {
 	return len(p.conns)
+}
+
+func TestOpenURLReleasesPoolOnSchemaFailure(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_ = ln.Close()
+	})
+
+	closed := make(chan struct{})
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if err := writeLDAPTestResponse(conn, int64(ldap.LDAPResultSuccess)); err != nil {
+			return
+		}
+		if err := writeLDAPTestResponse(conn, int64(ldap.LDAPResultSuccess)); err != nil {
+			return
+		}
+		buf := make([]byte, 1)
+		_, _ = conn.Read(buf)
+		close(closed)
+	}()
+
+	conn, err := OpenURL("ldap://"+ln.Addr().String(), "", "", &tls.Config{})
+	require.Error(t, err)
+	assert.Nil(t, conn)
+
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("pool connection was not released after schema failure")
+	}
 }
 
 func TestURLHost(t *testing.T) {
