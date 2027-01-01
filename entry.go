@@ -140,11 +140,39 @@ func (e *Entry) ToLDIF() string {
 }
 
 func writeLDIFLine(b *strings.Builder, attr, value string) {
-	if needsLDIFBase64(value) {
-		_, _ = fmt.Fprintf(b, "%s:: %s\n", attr, base64.StdEncoding.EncodeToString([]byte(value)))
-		return
+	var line string
+	switch {
+	case needsLDIFBase64(value):
+		line = fmt.Sprintf("%s:: %s", attr, base64.StdEncoding.EncodeToString([]byte(value)))
+	case value == "":
+		line = attr + ":"
+	default:
+		line = fmt.Sprintf("%s: %s", attr, value)
 	}
-	_, _ = fmt.Fprintf(b, "%s: %s\n", attr, value)
+	writeFoldedLDIFLine(b, line)
+}
+
+func writeFoldedLDIFLine(b *strings.Builder, line string) {
+	const maxLineLength = 76
+
+	first := true
+	for len(line) > 0 {
+		width := maxLineLength
+		if !first {
+			b.WriteByte(' ')
+			width--
+		}
+		if len(line) < width {
+			width = len(line)
+		}
+		b.WriteString(line[:width])
+		line = line[width:]
+		if len(line) > 0 {
+			b.WriteByte('\n')
+		}
+		first = false
+	}
+	b.WriteByte('\n')
 }
 
 func needsLDIFBase64(value string) bool {

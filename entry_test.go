@@ -1,6 +1,8 @@
 package ldapx
 
 import (
+	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/go-ldap/ldap/v3"
@@ -169,6 +171,20 @@ func TestEntry_ToLDIF(t *testing.T) {
 		"description:: bGluZTEKbGluZTI=\n" +
 		"description: r&D, Inc\n" +
 		"description:: Y2Fmw6k=\n"
+
+	assert.Equal(t, expected, entry.ToLDIF())
+}
+
+func TestEntry_ToLDIFEmptyAndFolded(t *testing.T) {
+	entry := NewEntry("cn=café,dc=example,dc=com")
+	entry.AddAttributeValue("description", "")
+	entry.AddAttributeValue("description", strings.Repeat("a", 80))
+
+	dnLine := "dn:: " + base64.StdEncoding.EncodeToString([]byte(entry.DN))
+	expected := dnLine + "\n" +
+		"description:\n" +
+		"description: " + strings.Repeat("a", 63) + "\n" +
+		" " + strings.Repeat("a", 17) + "\n"
 
 	assert.Equal(t, expected, entry.ToLDIF())
 }
