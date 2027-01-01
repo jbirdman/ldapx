@@ -14,8 +14,12 @@ func (e *Entry) ReplaceAttributeValuesIgnoreCase(attr string, value []string, ig
 	if v != nil && sameStringSlice(value, v.Values, ignoreCase) {
 		return
 	}
-	e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(attr, value))
-	e.AddAttributeChange("replace", attr, value)
+	name := attr
+	if v != nil {
+		name = v.Name
+	}
+	e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(name, value))
+	e.AddAttributeChange("replace", name, value)
 }
 
 // ReplaceAttributeValues removes all values from the attribute and adds the given values.

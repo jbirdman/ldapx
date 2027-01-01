@@ -38,12 +38,12 @@ func (e *Entry) DeleteAttributeValuesIgnoreCase(attr string, value []string, ign
 
 	// All values were deleted
 	if len(remainingValues) == 0 {
-		e.Attributes.Delete(attr)
-		e.AddAttributeChange("delete", attr, nil)
+		e.Attributes.Delete(a.Name)
+		e.AddAttributeChange("delete", a.Name, nil)
 	} else {
 		// Some values were deleted
-		e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(attr, remainingValues))
-		e.AddAttributeChange("delete", attr, deletedValues)
+		e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(a.Name, remainingValues))
+		e.AddAttributeChange("delete", a.Name, deletedValues)
 	}
 }
 
@@ -64,9 +64,10 @@ func (e *Entry) DeleteAttributeValue(attr string, value string) {
 
 // DeleteAttribute deletes the attribute.
 func (e *Entry) DeleteAttribute(attr string) {
-	if !e.AttributeExists(attr) {
+	a := e.Attributes.Get(attr)
+	if a == nil {
 		return
 	}
-	e.Attributes.Delete(attr)
-	e.AddAttributeChange("delete", attr, nil)
+	e.Attributes.Delete(a.Name)
+	e.AddAttributeChange("delete", a.Name, nil)
 }

@@ -251,6 +251,30 @@ func TestAttributeMap_RenameCopiesAttribute(t *testing.T) {
 	}
 }
 
+func TestEntry_AttributeMetadataPreserved(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.Attributes.PutEntryAttribute(ldap.NewEntryAttribute("CN;lang-en", []string{"one", "two"}))
+
+	entry.DeleteAttributeValues("cn;lang-en", []string{"one"})
+
+	attr := entry.Attributes.Get("cn;lang-en")
+	if assert.NotNil(t, attr) {
+		assert.Equal(t, "CN;lang-en", attr.Name)
+		assert.Equal(t, []string{"two"}, attr.Values)
+	}
+	assert.Equal(t, "CN;lang-en", entry.Changes[0].Attr)
+
+	entry.ReplaceAttributeValues("cn;lang-en", []string{"new"})
+	attr = entry.Attributes.Get("cn;lang-en")
+	if assert.NotNil(t, attr) {
+		assert.Equal(t, "CN;lang-en", attr.Name)
+	}
+	assert.Equal(t, "CN;lang-en", entry.Changes[1].Attr)
+
+	entry.DeleteAttribute("cn;lang-en")
+	assert.Equal(t, "CN;lang-en", entry.Changes[2].Attr)
+}
+
 func TestEntry_DeleteAttributeIdempotent(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.AddAttributeValues("cn", []string{"test"})
