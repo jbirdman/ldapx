@@ -64,6 +64,9 @@ func (e *Entry) DeleteAttributeValue(attr string, value string) {
 
 // DeleteAttribute deletes the attribute.
 func (e *Entry) DeleteAttribute(attr string) {
+	if !e.AttributeExists(attr) {
+		return
+	}
 	e.Attributes.Delete(attr)
 	e.AddAttributeChange("delete", attr, nil)
 }

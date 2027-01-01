@@ -95,3 +95,20 @@ func TestEntry_DeleteAttributeValuesIdempotent(t *testing.T) {
 	assert.Nil(t, entry.GetAttributeValues("attr"))
 	assert.Equal(t, 2, len(entry.Changes))
 }
+
+func TestEntry_DeleteAttributeIdempotent(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValues("cn", []string{"test"})
+	entry.ResetChanges()
+
+	entry.DeleteAttribute("missing")
+	assert.Equal(t, 0, len(entry.Changes))
+
+	entry.DeleteAttribute("cn")
+	assert.Nil(t, entry.GetAttributeValues("cn"))
+	assert.Equal(t, 1, len(entry.Changes))
+
+	entry.DeleteAttribute("cn")
+	assert.Nil(t, entry.GetAttributeValues("cn"))
+	assert.Equal(t, 1, len(entry.Changes))
+}
