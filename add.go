@@ -13,8 +13,21 @@ func (e *Entry) AddAttributeValuesIgnoreCase(attr string, value []string, ignore
 
 	a := e.Attributes.Get(attr)
 	if a == nil {
-		e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(attr, value))
-		e.AddAttributeChange("add", attr, value)
+		values := make([]string, 0, len(value))
+		for _, o := range value {
+			found := false
+			for _, d := range values {
+				if (o == d) || (ignoreCase && strings.EqualFold(o, d)) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				values = append(values, o)
+			}
+		}
+		e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(attr, values))
+		e.AddAttributeChange("add", attr, append([]string(nil), values...))
 		return
 	}
 

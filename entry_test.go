@@ -123,6 +123,19 @@ func TestBuildAddRequestUsesCurrentAttributes(t *testing.T) {
 	}, attrs)
 }
 
+func TestEntry_AddAttributeValuesMissingDeduplicatesAndCopies(t *testing.T) {
+	entry := NewEntry("cn=test")
+	input := []string{"Test", "test", "other"}
+
+	entry.AddAttributeValuesIgnoreCase("cn", input, true)
+	input[0] = "changed"
+
+	assert.Equal(t, []string{"Test", "other"}, entry.GetAttributeValues("cn"))
+	assert.Equal(t, []AttributeChange{
+		{Action: "add", Attr: "cn", Value: []string{"Test", "other"}},
+	}, entry.Changes)
+}
+
 func TestEntry_RenameAttribute(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.AddAttributeValues("cn", []string{"test"})
