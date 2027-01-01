@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"github.com/go-ldap/ldap/v3"
 	"github.com/jbirdman/ldapurl"
-	"github.com/silenceper/pool"
 	"net/url"
 	"time"
 )
@@ -16,14 +15,17 @@ import (
 type Conn struct {
 	ldapURL      *ldapurl.LdapURL // LDAP URL
 	url          string
-	pool         pool.Pool //
+	pool         connectionPool
 	bindDN       string
 	bindPassword string
 	schema       *LDAPSchema
 	tlsConfig    *tls.Config
 	txConn       *ldap.Conn
 	base         *Conn
+	getTimeout   time.Duration
 }
+
+const defaultConnectionTimeout = 5 * time.Second
 
 // Client represents a client that can execute LDAP operations.
 type Client interface {
@@ -126,14 +128,13 @@ func bind(conn *ldap.Conn, bindDN string, bindPassword string) error {
 }
 
 // setupConnectionPool sets up the connection pool.
-func setupConnectionPool(url string, bindDN string, bindPassword string, tlsConfig *tls.Config) (pool.Pool, error) {
-	//
-	pl, err := pool.NewChannelPool(&pool.Config{
+func setupConnectionPool(url string, bindDN string, bindPassword string, tlsConfig *tls.Config) (connectionPool, error) {
+	pl, err := newLDAPPool(poolConfig{
 		InitialCap:  0,
-		MaxIdle:     1,
+		MaxIdle:     10,
 		MaxCap:      10,
 		IdleTimeout: 60 * time.Second,
-		Factory: func() (interface{}, error) {
+		Factory: func() (*ldap.Conn, error) {
 			// Dial the LDAP server.
 			conn, err := dialURL(url, tlsConfig)
 			if err != nil {
@@ -149,11 +150,11 @@ func setupConnectionPool(url string, bindDN string, bindPassword string, tlsConf
 
 			return conn, nil
 		},
-		Close: func(conn interface{}) error {
-			return conn.(*ldap.Conn).Close()
+		Close: func(conn *ldap.Conn) error {
+			return conn.Close()
 		},
-		Ping: func(conn interface{}) error {
-			return pingConnection(conn.(*ldap.Conn))
+		Ping: func(conn *ldap.Conn) error {
+			return pingConnection(conn)
 		},
 	})
 	if err != nil {
@@ -173,27 +174,19 @@ func dialURL(url string, tlsConfig *tls.Config) (*ldap.Conn, error) {
 	return ldap.DialURL(url, ldap.DialWithTLSConfig(tlsConfig))
 }
 
-// getConn gets a connection from the pool.
-func getConn(pool pool.Pool) (*ldap.Conn, error) {
-	lc, err := pool.Get()
-	if err != nil {
-		return nil, err
-	}
-
-	return lc.(*ldap.Conn), err
-}
-
-// putConn puts a connection back into the pool.
-func putConn(pool pool.Pool, lc *ldap.Conn) {
-	pool.Put(lc)
-}
-
 // get gets a connection from the pool.
 func (c *Conn) get() (*ldap.Conn, error) {
 	if c.txConn != nil {
 		return c.txConn, nil
 	}
-	return getConn(c.pool)
+	if c.pool == nil {
+		return nil, fmt.Errorf("connection pool is not configured")
+	}
+	timeout := c.getTimeout
+	if timeout <= 0 {
+		timeout = defaultConnectionTimeout
+	}
+	return c.pool.Get(timeout)
 }
 
 // put puts a connection back into the pool.
@@ -205,7 +198,7 @@ func (c *Conn) put(lc *ldap.Conn) {
 		_ = lc.Close()
 		return
 	}
-	putConn(c.pool, lc)
+	c.pool.Put(lc)
 }
 
 // discard closes a connection instead of returning it to the pool.
@@ -215,7 +208,7 @@ func (c *Conn) discard(lc *ldap.Conn) {
 		return
 	}
 	if c.pool != nil {
-		_ = c.pool.Close(lc)
+		c.pool.Close(lc)
 		return
 	}
 	_ = lc.Close()

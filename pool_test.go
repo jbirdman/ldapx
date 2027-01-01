@@ -1,0 +1,242 @@
+package ldapx
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/go-ldap/ldap/v3"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestLDAPPoolReusesIdleConnection(t *testing.T) {
+	created := 0
+	closed := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 2,
+		MaxCap:  2,
+		Factory: func() (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			closed++
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	p.Put(first)
+
+	second, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.Same(t, first, second)
+	assert.Equal(t, 1, created)
+
+	p.Put(second)
+	p.Release()
+	assert.Equal(t, 1, closed)
+}
+
+func TestLDAPPoolClosesOverflowIdleConnections(t *testing.T) {
+	created := 0
+	closed := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 1,
+		MaxCap:  2,
+		Factory: func() (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			closed++
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	second, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, 2, created)
+
+	p.Put(first)
+	p.Put(second)
+	assert.Equal(t, 1, closed)
+
+	reused, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.Same(t, first, reused)
+
+	createdConn, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.NotSame(t, reused, createdConn)
+	assert.Equal(t, 3, created)
+}
+
+func TestLDAPPoolMaxCapTimeout(t *testing.T) {
+	created := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 1,
+		MaxCap:  1,
+		Factory: func() (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+
+	_, err = p.Get(50 * time.Millisecond)
+	assert.ErrorIs(t, err, errPoolTimeout)
+
+	p.Put(first)
+	second, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.Same(t, first, second)
+	assert.Equal(t, 1, created)
+}
+
+func TestLDAPPoolDisposesFailedPing(t *testing.T) {
+	created := 0
+	closed := 0
+	pingErr := errors.New("ping failed")
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 2,
+		MaxCap:  2,
+		Factory: func() (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			closed++
+			return nil
+		},
+		Ping: func(*ldap.Conn) error {
+			return pingErr
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	p.Put(first)
+
+	second, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.NotSame(t, first, second)
+	assert.Equal(t, 2, created)
+	assert.Equal(t, 1, closed)
+}
+
+func TestLDAPPoolIdleTimeout(t *testing.T) {
+	created := 0
+	closed := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle:     1,
+		MaxCap:      2,
+		IdleTimeout: 5 * time.Millisecond,
+		Factory: func() (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			closed++
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	p.Put(first)
+	time.Sleep(20 * time.Millisecond)
+
+	second, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.NotSame(t, first, second)
+	assert.Equal(t, 2, created)
+	assert.Equal(t, 1, closed)
+}
+
+func TestLDAPPoolRelease(t *testing.T) {
+	created := 0
+	closed := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 2,
+		MaxCap:  2,
+		Factory: func() (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			closed++
+			return nil
+		},
+	})
+	require.NoError(t, err)
+
+	first, err := p.Get(time.Second)
+	require.NoError(t, err)
+	second, err := p.Get(time.Second)
+	require.NoError(t, err)
+	assert.Equal(t, 2, created)
+
+	p.Put(first)
+	p.Release()
+	assert.Equal(t, 1, closed)
+
+	p.Put(second)
+	assert.Equal(t, 2, closed)
+
+	_, err = p.Get(time.Second)
+	assert.ErrorIs(t, err, errPoolClosed)
+
+	p.Release()
+	assert.Equal(t, 2, closed)
+}
+
+func TestConn_GetTimeout(t *testing.T) {
+	created := 0
+	p, err := newLDAPPool(poolConfig{
+		MaxIdle: 1,
+		MaxCap:  1,
+		Factory: func() (*ldap.Conn, error) {
+			created++
+			return &ldap.Conn{}, nil
+		},
+		Close: func(*ldap.Conn) error {
+			return nil
+		},
+	})
+	require.NoError(t, err)
+	defer p.Release()
+
+	c := &Conn{pool: p, getTimeout: 50 * time.Millisecond}
+
+	first, err := c.get()
+	require.NoError(t, err)
+
+	_, err = c.get()
+	assert.ErrorIs(t, err, errPoolTimeout)
+
+	c.put(first)
+	second, err := c.get()
+	require.NoError(t, err)
+	assert.Same(t, first, second)
+	assert.Equal(t, 1, created)
+}

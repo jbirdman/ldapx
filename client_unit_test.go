@@ -20,7 +20,7 @@ type fakePool struct {
 	releases int
 }
 
-func (p *fakePool) Get() (interface{}, error) {
+func (p *fakePool) Get(timeout time.Duration) (*ldap.Conn, error) {
 	if len(p.conns) == 0 {
 		return nil, errors.New("no connections")
 	}
@@ -30,15 +30,14 @@ func (p *fakePool) Get() (interface{}, error) {
 	return conn, nil
 }
 
-func (p *fakePool) Put(conn interface{}) error {
+func (p *fakePool) Put(conn *ldap.Conn) {
 	p.puts++
-	p.conns = append(p.conns, conn.(*ldap.Conn))
-	return nil
+	p.conns = append(p.conns, conn)
 }
 
-func (p *fakePool) Close(conn interface{}) error {
+func (p *fakePool) Close(conn *ldap.Conn) {
 	p.closes++
-	return conn.(*ldap.Conn).Close()
+	_ = conn.Close()
 }
 
 func (p *fakePool) Release() {
