@@ -1,7 +1,6 @@
 package ldapx
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/go-ldap/ldap/v3"
@@ -10,31 +9,19 @@ import (
 // DN is a distinguished name.
 type DN ldap.DN
 
-// ParseDN parses the given string into a DN.
+// ParseDN parses the given string into an RFC 4514 DN.
 func ParseDN(str string) (*DN, error) {
 	dn, err := ldap.ParseDN(str)
 	return (*DN)(dn), err
 }
 
-// ToString returns the string representation of the DN.
+// ToString returns the DN as an escaped RFC 4514 string.
 func (dn *DN) ToString() string {
-	dnc := make([]string, 0, len(dn.RDNs))
-	for _, c := range dn.RDNs {
-		dnc = append(dnc, joinRDNAttrs(c))
-	}
-	return strings.Join(dnc, ",")
+	return (*ldap.DN)(dn).String()
 }
 
-// joinRDNAttrs joins the attributes of the RDN into a string.
-func joinRDNAttrs(rdn *ldap.RelativeDN) string {
-	attrs := make([]string, 0, len(rdn.Attributes))
-	for _, a := range rdn.Attributes {
-		attrs = append(attrs, fmt.Sprintf("%s=%s", a.Type, a.Value))
-	}
-	return strings.Join(attrs, "+")
-}
-
-// Append appends the given attribute and value to the DN.
+// Append prepends the attribute and value as a new RDN.
+// ToString applies RFC 4514 escaping to the value.
 func (dn *DN) Append(attr, value string) {
 	dn.RDNs = append([]*ldap.RelativeDN{{
 		Attributes: []*ldap.AttributeTypeAndValue{{
@@ -44,8 +31,11 @@ func (dn *DN) Append(attr, value string) {
 	}}, dn.RDNs...)
 }
 
-// IsDN returns true if the string is a DN.
+// IsDN reports whether dn is a non-empty, valid DN.
 func IsDN(dn string) bool {
+	if strings.TrimSpace(dn) == "" {
+		return false
+	}
 	_, err := ParseDN(dn)
 
 	return err == nil

@@ -5,31 +5,48 @@ import (
 	"strings"
 )
 
-// ReplaceAttributeValuesIgnoreCase	removes all values from the attribute and adds the given values, ignoring case if ignoreCase is true.
+// ReplaceAttributeValuesIgnoreCase replaces all values on attr without
+// recording a change when the value multiset already matches, using case
+// folding when ignoreCase is true. An empty value list deletes an existing
+// attribute and records a delete change; an empty list on a missing attribute
+// is a no-op. Existing attribute Name case and options are preserved.
 func (e *Entry) ReplaceAttributeValuesIgnoreCase(attr string, value []string, ignoreCase bool) {
 	v := e.Attributes.Get(attr)
+	if len(value) == 0 {
+		if v != nil {
+			e.DeleteAttribute(attr)
+		}
+		return
+	}
 	if v != nil && sameStringSlice(value, v.Values, ignoreCase) {
 		return
 	}
-	e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(attr, value))
-	e.AddAttributeChange("replace", attr, value)
+	name := attr
+	if v != nil {
+		name = v.Name
+	}
+	e.Attributes.PutEntryAttribute(ldap.NewEntryAttribute(name, value))
+	e.AddAttributeChange("replace", name, value)
 }
 
-// ReplaceAttributeValues removes all values from the attribute and adds the given values.
+// ReplaceAttributeValues replaces all values on attr using exact comparison.
 func (e *Entry) ReplaceAttributeValues(attr string, value []string) {
 	e.ReplaceAttributeValuesIgnoreCase(attr, value, false)
 }
 
-// ReplaceAttributeValueIgnoreCase removes all values from the attribute and adds the given value, ignoring case if ignoreCase is true.
+// ReplaceAttributeValueIgnoreCase replaces attr with one value, using case
+// folding when ignoreCase is true.
 func (e *Entry) ReplaceAttributeValueIgnoreCase(attr string, value string, ignoreCase bool) {
 	e.ReplaceAttributeValuesIgnoreCase(attr, []string{value}, ignoreCase)
 }
 
+// ReplaceAttributeValue replaces attr with one value using exact comparison.
 func (e *Entry) ReplaceAttributeValue(attr string, value string) {
 	e.ReplaceAttributeValueIgnoreCase(attr, value, false)
 }
 
-// sameStringSlice compares two string slices and returns true if they are the same, ignoring case if ignoreCase is true.
+// sameStringSlice reports whether x and y contain the same multiset of
+// values, ignoring case when ignoreCase is true. Value order is irrelevant.
 func sameStringSlice(x, y []string, ignoreCase bool) bool {
 	if len(x) != len(y) {
 		return false
