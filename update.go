@@ -7,19 +7,22 @@ type EntryUpdateFunc func(*Entry) (*Entry, error)
 
 // UpdateEntry updates the entry with the given DN using the given function.
 func (c *Conn) UpdateEntry(dn string, f EntryUpdateFunc) error {
-	entry, err := c.LookupOrNew(dn)
-	if err != nil {
-		return err
-	}
-	entry, err = f(entry)
-	if err != nil {
-		return err
-	}
-	if entry == nil {
-		return fmt.Errorf("update function returned nil entry")
-	}
+	_, err := c.Execute(func(tx *Conn) (interface{}, error) {
+		entry, err := tx.LookupOrNew(dn)
+		if err != nil {
+			return nil, err
+		}
+		entry, err = f(entry)
+		if err != nil {
+			return nil, err
+		}
+		if entry == nil {
+			return nil, fmt.Errorf("update function returned nil entry")
+		}
 
-	return entry.Update(c)
+		return nil, entry.Update(tx)
+	})
+	return err
 }
 
 // Update updates the given entry.

@@ -12,6 +12,7 @@ import (
 
 type fakePool struct {
 	conns    []*ldap.Conn
+	gets     int
 	puts     int
 	closes   int
 	releases int
@@ -21,6 +22,7 @@ func (p *fakePool) Get() (interface{}, error) {
 	if len(p.conns) == 0 {
 		return nil, errors.New("no connections")
 	}
+	p.gets++
 	conn := p.conns[0]
 	p.conns = p.conns[1:]
 	return conn, nil
@@ -149,6 +151,21 @@ func TestConn_UpdateEntryDeleteWithoutChanges(t *testing.T) {
 	})
 
 	require.NoError(t, err)
+}
+
+func TestConn_UpdateEntryUsesSingleConnection(t *testing.T) {
+	ldapConn := newLDAPTestClient(t, int64(ldap.LDAPResultNoSuchObject), int64(ldap.LDAPResultSuccess))
+	pl := &fakePool{conns: []*ldap.Conn{ldapConn}}
+	c := &Conn{pool: pl}
+
+	err := c.UpdateEntry("cn=new,dc=example,dc=com", func(entry *Entry) (*Entry, error) {
+		entry.AddAttributeValue("cn", "new")
+		return entry, nil
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, pl.gets)
+	assert.Equal(t, 1, pl.puts)
 }
 
 func TestConn_ComparePoolError(t *testing.T) {
