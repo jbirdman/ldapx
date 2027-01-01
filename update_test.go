@@ -111,6 +111,78 @@ func TestEntry_UpdateAddRetryAfterFailure(t *testing.T) {
 	assert.True(t, entry.committed)
 }
 
+func TestEntry_UpdateAddRetryAlreadyExists(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValue("cn", "test")
+	conn := newLDAPTestConn(t,
+		int64(ldap.LDAPResultUnwillingToPerform),
+		int64(ldap.LDAPResultEntryAlreadyExists),
+	)
+
+	err := entry.Update(conn)
+	require.Error(t, err)
+	assert.False(t, entry.committed)
+
+	err = entry.Update(conn)
+	require.NoError(t, err)
+	assert.True(t, entry.committed)
+	assert.False(t, entry.Changed())
+}
+
+func TestEntry_UpdateModifyRetryAlreadyApplied(t *testing.T) {
+	codes := []int64{
+		int64(ldap.LDAPResultAttributeOrValueExists),
+		int64(ldap.LDAPResultNoSuchAttribute),
+	}
+	for _, code := range codes {
+		entry := NewEntryFromLdapEntry(&ldap.Entry{
+			DN:         "cn=test",
+			Attributes: []*ldap.EntryAttribute{ldap.NewEntryAttribute("cn", []string{"test"})},
+		})
+		entry.AddAttributeValue("cn", "other")
+		conn := newLDAPTestConn(t, int64(ldap.LDAPResultUnwillingToPerform), code)
+
+		err := entry.Update(conn)
+		require.Error(t, err)
+		assert.False(t, entry.committed)
+
+		err = entry.Update(conn)
+		require.NoError(t, err)
+		assert.True(t, entry.committed)
+		assert.False(t, entry.Changed())
+	}
+}
+
+func TestEntry_UpdateDeleteRetryNoSuchObject(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.ChangeType = ChangeDelete
+	conn := newLDAPTestConn(t,
+		int64(ldap.LDAPResultUnwillingToPerform),
+		int64(ldap.LDAPResultNoSuchObject),
+	)
+
+	err := entry.Update(conn)
+	require.Error(t, err)
+	assert.False(t, entry.committed)
+
+	err = entry.Update(conn)
+	require.NoError(t, err)
+	assert.True(t, entry.committed)
+	assert.False(t, entry.Changed())
+}
+
+func TestEntry_UpdateAddFirstAttemptAlreadyExistsReturnsError(t *testing.T) {
+	entry := NewEntry("cn=test")
+	entry.AddAttributeValue("cn", "test")
+	conn := newLDAPTestConn(t, int64(ldap.LDAPResultEntryAlreadyExists))
+
+	err := entry.Update(conn)
+
+	require.Error(t, err)
+	assert.False(t, entry.committed)
+	assert.True(t, entry.Changed())
+}
+
 func TestEntry_UpdateDeleteWithoutChanges(t *testing.T) {
 	entry := NewEntry("cn=test")
 	entry.ChangeType = ChangeDelete

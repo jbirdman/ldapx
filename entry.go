@@ -24,6 +24,7 @@ type Entry struct {
 	Attributes         AttributeMap      `json:"attributes,omitempty"` // Attributes is a map of attribute name to attribute; direct writes do not record changes, use Entry methods
 	Changes            []AttributeChange `json:"changes,omitempty"`    // Changes is a list of changes to be applied to the entry
 	committed          bool              // committed is true if the entry has been committed to the server
+	attempted          bool              // attempted is true if an update has been sent to the server
 	originalAttributes AttributeMap      // originalAttributes is a copy of the attributes when the entry was created
 }
 
@@ -228,6 +229,9 @@ func (e *Entry) AddAttributeChange(action string, attr string, value []string) {
 	e.Changes = append(e.Changes, AttributeChange{Action: action, Attr: attr, Value: append([]string(nil), value...)})
 }
 
+// Update applies the entry change to the server.
+// On a retry after an ambiguous failure, LDAP results that mean the desired
+// state already exists are treated as success. This does not compare server state.
 func (e *Entry) Update(conn *Conn) error {
 	switch e.ChangeType {
 	case ChangeAdd, ChangeUpdate, ChangeDelete:
@@ -251,17 +255,23 @@ func (e *Entry) Update(conn *Conn) error {
 	switch e.ChangeType {
 	case ChangeAdd:
 		// Add the entry
-		err = conn.Add(buildAddRequest(e))
+		err = e.runUpdate(func() error {
+			return conn.Add(buildAddRequest(e))
+		})
 	case ChangeUpdate:
 		// Modify the entry
 		request, buildErr := buildModifyRequest(e.DN, e.Changes)
 		if buildErr != nil {
 			return buildErr
 		}
-		err = conn.Modify(request)
+		err = e.runUpdate(func() error {
+			return conn.Modify(request)
+		})
 	case ChangeDelete:
 		// Delete the entry
-		err = conn.Del(buildDelRequest(e.DN))
+		err = e.runUpdate(func() error {
+			return conn.Del(buildDelRequest(e.DN))
+		})
 	}
 	if err != nil {
 		return err
@@ -270,6 +280,29 @@ func (e *Entry) Update(conn *Conn) error {
 	e.committed = true
 	e.ResetChanges()
 	return nil
+}
+
+func (e *Entry) runUpdate(f func() error) error {
+	retry := e.attempted
+	e.attempted = true
+	err := f()
+	if err != nil && retry && updateAlreadyApplied(e.ChangeType, err) {
+		return nil
+	}
+	return err
+}
+
+func updateAlreadyApplied(changeType string, err error) bool {
+	switch changeType {
+	case ChangeAdd:
+		return ldap.IsErrorWithCode(err, ldap.LDAPResultEntryAlreadyExists)
+	case ChangeUpdate:
+		return ldap.IsErrorWithCode(err, ldap.LDAPResultAttributeOrValueExists) ||
+			ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchAttribute)
+	case ChangeDelete:
+		return ldap.IsErrorWithCode(err, ldap.LDAPResultNoSuchObject)
+	}
+	return false
 }
 
 func (e *Entry) Clone() *Entry {
