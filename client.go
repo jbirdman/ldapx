@@ -197,7 +197,24 @@ func (c *Conn) put(lc *ldap.Conn) {
 	if c.txConn != nil && c.txConn == lc {
 		return
 	}
+	if c.pool == nil {
+		_ = lc.Close()
+		return
+	}
 	putConn(c.pool, lc)
+}
+
+// discard closes a connection instead of returning it to the pool.
+func (c *Conn) discard(lc *ldap.Conn) {
+	if c.txConn != nil && c.txConn == lc {
+		_ = lc.Close()
+		return
+	}
+	if c.pool != nil {
+		_ = c.pool.Close(lc)
+		return
+	}
+	_ = lc.Close()
 }
 
 func (c *Conn) NewTx(conn *ldap.Conn) *Conn {
@@ -227,20 +244,33 @@ func (c *Conn) ExecuteLdap(f func(*ldap.Conn) (interface{}, error)) (interface{}
 }
 
 // ExecuteAs executes a function with a connection from the pool as a different user.
-func (c *Conn) ExecuteAs(dn string, password string, f func(*ldap.Conn) (interface{}, error)) (interface{}, error) {
+func (c *Conn) ExecuteAs(dn string, password string, f func(*ldap.Conn) (interface{}, error)) (result interface{}, err error) {
 	conn, err := c.get()
 	if err != nil {
 		return nil, err
 	}
-	defer c.put(conn)
+	healthy := true
+	defer func() {
+		if healthy {
+			c.put(conn)
+		} else {
+			c.discard(conn)
+		}
+	}()
 
-	err = bind(conn, dn, password)
-	if err != nil {
+	if err = bind(conn, dn, password); err != nil {
+		healthy = false
 		return nil, err
 	}
-	defer func(c *Conn, conn *ldap.Conn) {
-		_ = c.rebind(conn)
-	}(c, conn)
+	defer func() {
+		if rebindErr := c.rebind(conn); rebindErr != nil {
+			healthy = false
+			if err == nil {
+				result = nil
+				err = fmt.Errorf("rebind after ExecuteAs failed: %w", rebindErr)
+			}
+		}
+	}()
 
 	return f(conn)
 }
@@ -312,14 +342,28 @@ func (c *Conn) Compare(dn string, attribute string, value string) (bool, error) 
 
 // CheckBind checks the bind credentials on the LDAP server.
 func (c *Conn) CheckBind(dn string, password string) error {
-	_, err := c.ExecuteLdap(func(conn *ldap.Conn) (interface{}, error) {
-		err := bind(conn, dn, password)
-		defer func(c *Conn, conn *ldap.Conn) {
-			_ = c.rebind(conn)
-		}(c, conn)
-		return nil, err
-	})
-	return err
+	conn, err := c.get()
+	if err != nil {
+		return err
+	}
+	healthy := true
+	defer func() {
+		if healthy {
+			c.put(conn)
+		} else {
+			c.discard(conn)
+		}
+	}()
+
+	if err = bind(conn, dn, password); err != nil {
+		healthy = false
+		return err
+	}
+	if err = c.rebind(conn); err != nil {
+		healthy = false
+		return fmt.Errorf("rebind after CheckBind failed: %w", err)
+	}
+	return nil
 }
 
 // rebind rebinds to the LDAP server.

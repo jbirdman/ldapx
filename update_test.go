@@ -12,6 +12,11 @@ import (
 
 func newLDAPTestConn(t *testing.T, resultCodes ...int64) *Conn {
 	t.Helper()
+	return &Conn{txConn: newLDAPTestClient(t, resultCodes...)}
+}
+
+func newLDAPTestClient(t *testing.T, resultCodes ...int64) *ldap.Conn {
+	t.Helper()
 
 	clientConn, serverConn := net.Pipe()
 	done := make(chan struct{})
@@ -53,7 +58,7 @@ func newLDAPTestConn(t *testing.T, resultCodes ...int64) *Conn {
 		<-done
 	})
 
-	return &Conn{txConn: ldapConn}
+	return ldapConn
 }
 
 func TestEntry_UpdateRetryAfterFailure(t *testing.T) {
